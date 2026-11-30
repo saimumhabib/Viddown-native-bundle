@@ -33,27 +33,27 @@ ref = "v3.14.10"
 
 [components.yt-dlp]
 kind = "python-source"
-version = "2026.10.26"
+version = "2026.11.23"
 license = "Unlicense"
-commit = "f264a6cbd1f630894da0f368df00f8aae50140e0"
+commit = "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408"
 
 [[components.yt-dlp.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.10.26.tar.gz"
-sha256_uncompressed = "f96bb8c71f7cf00416101fe42e399e9a3cf9c5575a5d15b054342f9721d8e3d8"
+url = "https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.11.23.tar.gz"
+sha256_uncompressed = "43421dc96fc1c741b385d73db2e8d1947a70673a745bee6d8dca3746f908ae23"
 
 [[components.yt-dlp.sources]]
 name = "pypi-sdist"
 type = "tarball"
-url = "https://files.pythonhosted.org/packages/83/31/4be3987022a6244550ab6a3afe45ad10ac10b5e5ab8874bd8eecc7f8b937/yt_dlp-2026.10.26.tar.gz"
-sha256 = "abe5c6b94c3b2f0560500add1c42e0a97641752743a5b65588ac2007a6e23eb6"
+url = "https://files.pythonhosted.org/packages/c4/5a/1b6b13c8bf553841e7deaf204105dc63d4765aca9143def73a130da228c1/yt_dlp-2026.11.23.tar.gz"
+sha256 = "1db83772a8de7855a2dab551a94d7f617c88629dfdf506531c06b369b47f88a4"
 
 [[components.yt-dlp.sources]]
 name = "github-release-asset"
 type = "tarball"
-url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp.tar.gz"
-sha256 = "21f942d258d25cc4e60b4982a25c423460f0bebb835f38e6dfd1fcb140087f95"
+url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp.tar.gz"
+sha256 = "8f757547e94c723415fd82bb5da857d8e1b24be2e34218890dfaac134907723e"
 
 [components.ffmpeg]
 kind = "native-tool"
@@ -255,22 +255,22 @@ sha256_uncompressed = "e06431d869e740e6c19e7329f1b83845d733db8a3325f319a01251641
 
 [components.py-websockets]
 kind = "python-pure"
-version = "17.3"
+version = "17.4"
 license = "BSD-3-Clause"
-commit = "86a1ad5b0009e801e451f1be1da2a077e2dd2471"
+commit = "625a59ed613ac60e60d577dd64b8641d59ecb2b1"
 pypi = "websockets"
 
 [[components.py-websockets.sources]]
 name = "pypi-sdist"
 type = "tarball"
-url = "https://files.pythonhosted.org/packages/30/4b/4692be6d5bf739ed049b3813901c42091f8c054df89d5c089343823dea0d/websockets-17.3.tar.gz"
-sha256 = "1c7dd93a1c9f89297471493674b1fc1d9467cafd45374f2172213046bdb3a329"
+url = "https://files.pythonhosted.org/packages/75/79/590c5f0cc7d1661195aeefccb0e342b79f4c77d368d526d028821a390332/websockets-17.4.tar.gz"
+sha256 = "09d3939b70df0c8ad2da145ebd50978bccaee1d565e838b0e7921a34d38571eb"
 
 [[components.py-websockets.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/python-websockets/websockets/archive/refs/tags/17.3.tar.gz"
-sha256_uncompressed = "46acab4cfb912777762de86295aa16686d1122a3253ac9e34a4c1cdbd43643a1"
+url = "https://github.com/python-websockets/websockets/archive/refs/tags/17.4.tar.gz"
+sha256_uncompressed = "ee0ed21b28776a85d4321ec90b5971a4161ce7bd7949c7b3679eb3e0e1486943"
 
 [components.py-yt-dlp-ejs]
 kind = "python-pure"
