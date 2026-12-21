@@ -21,3 +21,10 @@ native component from source. OpenSSL and libffi are compiled by
 
 If a patch stops applying after a version bump, the build fails loudly (`patch` exits
 non-zero). Re-vendor from the newer upstream commit and update the commit id above.
+
+## Hooks for Node.js and Deno
+
+`scripts/build/build_node.sh` and `build_deno.sh` apply every `patches/node/*.patch` / `patches/deno/*.patch` (in name
+order, `patch -p1`) to the pinned source before building. Both directories are empty (and absent) on purpose: they exist so
+that a fix found by the first CI runs is a small reviewable file, not an edit of the build script. A patch that stops
+applying after a version bump fails the build loudly.

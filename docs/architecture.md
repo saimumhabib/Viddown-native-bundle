@@ -41,8 +41,9 @@ Extracting the stdlib zip anywhere else makes Python abort with "Failed to impor
 
 1. **JavaScript runtime.** Current yt-dlp lists `yt-dlp-ejs` and needs an external JS runtime (deno /
    node / bun / quickjs) for some extractors (notably YouTube). The pure-Python solver package is
-   bundled, the runtime is **not**. Candidate: build QuickJS(-ng) from source as one more component.
-   Decision needed in Phase 7; until then some sites will report a clear "JS runtime missing" error.
+   bundled. Two runtimes are now built here as separate, **experimental** tools: Node.js and Deno (see
+   "JavaScript runtimes" below). They are not yet run on any ABI; until a release exists, some sites will
+   report a clear "JS runtime missing" error. The app picks one and passes it to yt-dlp (`--js-runtimes`).
 2. **Native Python deps deferred:** `brotli` and `pycryptodomex` need compilation. yt-dlp works
    without them (pure-Python AES fallback, no brotli encoding), just slower for encrypted HLS.
 3. **Missing stdlib modules:** `bz2`, `lzma`, `_zstd`, `sqlite3` (their C libraries are not built).
@@ -56,6 +57,31 @@ Extracting the stdlib zip anywhere else makes Python abort with "Failed to impor
    `.so` from the files dir) is verified by the instrumented test in the app repo, not here.
 8. **GitHub archive tarballs** are not guaranteed byte-stable, hence the `sha256_uncompressed` pin and
    the commit check; PyPI/release assets use plain `sha256`.
+
+## JavaScript runtimes (Node.js, Deno)
+
+Each is its own tool, tag, and zip per ABI (`node-v<version>`, `deno-v<version>`), **experimental**: a failure never blocks
+the other tools, and a tool is released only after its x86_64 binary ran on the emulator. Both are ONE executable named
+`lib*.so` so Android installs it into `nativeLibraryDir`; the app starts it as a process, like the Python launcher. Both
+build scripts check the result (`jsrt.py elf-check`): right ELF machine for the ABI, position independent, links only
+Android system libraries (no `libc++_shared.so` to forget), and record whether the segments are 16 KB-page aligned.
+
+| | Node.js | Deno |
+|---|---|---|
+| source | pinned `node-v24.x.y.tar.xz` (nodejs.org, SHASUMS-checked) + GitHub tag + git; stays inside 24.x | pinned GitHub tag archive + git; stays inside 2.x |
+| build | Node's own `android-configure <ndk> 24 <arch>` + `make`; V8 compiled from source with it | `cargo build --release --locked --target <triple>`; every crate pinned by the source's `Cargo.lock` |
+| size / speed | `--with-intl=none`, no inspector / npm / corepack / report / amaro / sqlite / SEA (each flag is passed only if the pinned source knows it); stripped | fat LTO, one codegen unit, `opt-level = "s"` (`DENO_OPT_LEVEL=3` for speed over size), stripped |
+| 32-bit ABIs | built, needs `gcc-multilib` for V8's snapshot generator | only if a V8 library exists for the ABI (below) |
+
+**Deno and V8.** Deno does not contain V8's source; it links the `v8` crate (rusty_v8), whose static library the Deno
+project publishes per target, built with V8's own optimised toolchain. Building V8 here without that toolchain would give a
+bigger and slower Deno, which contradicts the goal (smallest and fastest), so this is the one place where a prebuilt
+binary is used. It is **not pinned in the lock file**: `build_deno.sh` reads the `v8` crate version from the pinned
+`Cargo.lock`, asks GitHub's release API whether `librusty_v8_release_<target>.a.gz` exists, and records the asset name and
+the digest GitHub reports in `BUILD_INFO.json` (like the Maven jars of the NewPipe helper: recorded, not pinned). If the
+release has no library for an ABI, that ABI is skipped with a line in the job summary and no zip is made. Two honest
+consequences: (1) Deno's own build scripts run V8 on the build machine to create the startup snapshot, so a 32-bit ABI
+is doubtful even where a library exists; (2) rusty_v8 may publish arm64 and x86_64 Android libraries only. The first CI run shows.
 
 ## NewPipe helper (desktop)
 

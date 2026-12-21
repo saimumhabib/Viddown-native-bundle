@@ -175,3 +175,29 @@ PER-TOOL RELEASES (2026-11-19) - requested by Saimum: no hand-made release tag; 
  - APP REPO MUST CHANGE: it used to download one zip; it now needs components.json -> cpython + ffmpeg (per ABI) + yt-dlp zips.
  - Tests: 17 gate + 6 release scenarios, test_tools / test_package / test_release_notes (82+ python tests), actionlint, shellcheck.
  - NOT RUN on GitHub yet: the plan/matrix/smoke wiring, `gh release download` of unchanged tools, the index release.
+
+
+NODE.JS + DENO FOR ANDROID (2026-12-21) - requested by Saimum: built like the other tools, released per tool
+ Decisions (Saimum): experimental (a failure must not block anything, like NewPipe); all four ABIs; Deno built whichever way gives
+ the smallest size and best speed.
+ - native/source-templates.toml: components `node` (24.x, 3 sources) and `deno` (2.x, 2 sources). NOT in sources.lock.toml yet:
+   no network in the sandbox, and a hash must never be typed by hand. tools.py treats node/deno as OPTIONAL: while they are not in
+   the lock they are left out of the plan. First step for Saimum: run `update-sources`, merge that PR (a new component always
+   needs a person), then run `build-native`.
+ - scripts/build/build_node.sh (Node's android-configure + our size flags, filtered against ./configure --help), build_deno.sh (cargo
+   --locked, fat LTO, opt-level s, stripped; checks the official V8 library exists for the ABI first), jsrt.py (helper, tested).
+ - package.py / publish_releases.py / release_notes.py / tools.py know both tools; zips viddown-native-<node|deno>-<abi>-<version>.zip.
+ - build-native.yml: jobs node, deno (4-ABI matrices, continue-on-error), smoke-js (x86_64 emulator, API 24+34, per tool). A tool is
+   released only if its zip for x86_64 AND the marker smoke-passed-<tool>-x86_64.txt exist; otherwise it is left out and the rest goes.
+ - Tests: 127 python tests (40 new) + gate scenarios (2 new) + release scenarios pass here. YAML parses. shellcheck/actionlint are NOT
+   installed in this sandbox, so the new shell scripts/workflow were only `bash -n` + YAML checked: run them in CI.
+ VERIFIED HERE: helper logic, ELF parser (synthetic ELF per ABI + a real binary), injected android-configure executed against a fake
+ ./configure, package/publish/notes/gate logic. NOT RUN: any Android build, any download, the emulator smoke, the GitHub wiring.
+ EXPECTED TROUBLE ON THE FIRST CI RUNS (guesses, not facts):
+ - Node: 32-bit ABIs (V8 host tools need -m32; maybe the host compiler variables of android-configure need adjusting); the
+   `android-configure` argument order/ARCH names of the pinned version; flags dropped by the filter are listed in the job log.
+ - Deno: crates that do not build for target_os=android (patch via patches/deno/*.patch); cmake-based -sys crates (libz-ng) finding
+   the NDK; the V8 snapshot created on the host being rejected by the Android V8 (more likely on 32-bit); no V8 library published for
+   some ABIs (then they are skipped by design); fat LTO memory on a 16 GB runner (fall back: CARGO_PROFILE_RELEASE_LTO=thin).
+ - Binary size: Deno is big (V8 + TypeScript tooling); not reduced further because yt-dlp only needs it to run JavaScript. A smaller
+   Deno would need a custom main on top of deno_runtime: a separate project.

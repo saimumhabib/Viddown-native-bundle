@@ -24,8 +24,8 @@ class Tags(unittest.TestCase):
             self.assertEqual(tools.base_tag(tool, lk), f"{tool}-v{lk[comp]['version']}")
 
     def test_tag_never_needs_to_be_typed_and_has_no_date(self):
-        for tool in tools.TOOLS:
-            self.assertNotIn("native-v", tools.base_tag(tool, lock()))
+        for tool in tools.configured_tools(lock_with_js()):
+            self.assertNotIn("native-v", tools.base_tag(tool, lock_with_js()))
 
     def test_version_of_tag_roundtrip_and_suffix(self):
         self.assertEqual(tools.version_of_tag("cpython", "cpython-v3.14.10"), "3.14.10")
@@ -41,8 +41,57 @@ class Tags(unittest.TestCase):
         self.assertIn("py-requests", yt)
         self.assertNotIn("cpython", yt)
         # every component of the lock file belongs to exactly one tool, nothing is shipped unreleased
-        seen = [c for t in tools.TOOLS for c in tools.components_of(t, lk)]
+        seen = [c for t in tools.configured_tools(lk) for c in tools.components_of(t, lk)]
         self.assertEqual(sorted(seen), sorted(lk))
+
+
+def lock_with_js():
+    """The real lock plus node and deno entries, as they look once update-sources has pinned them."""
+    lk = lock()
+    lk["node"] = {"kind": "js-runtime", "version": "24.1.0", "license": "MIT", "commit": "a" * 40, "sources": []}
+    lk["deno"] = {"kind": "js-runtime", "version": "2.5.0", "license": "MIT", "commit": "b" * 40, "sources": []}
+    return lk
+
+
+class JsRuntimes(unittest.TestCase):
+    def test_tools_that_are_not_in_the_lock_yet_are_left_out_of_the_plan(self):
+        lk = lock()
+        self.assertNotIn("node", lk)
+        self.assertEqual(tools.configured_tools(lk), ["yt-dlp", "cpython", "ffmpeg", "newpipe"])
+        self.assertNotIn("node", tools.make_plan(lk, False)["tools"])
+        self.assertNotIn("deno", tools.make_plan(lk, False)["tools"])
+
+    def test_once_pinned_they_are_planned_with_their_own_tags(self):
+        lk = lock_with_js()
+        self.assertEqual(tools.base_tag("node", lk), "node-v24.1.0")
+        self.assertEqual(tools.base_tag("deno", lk), "deno-v2.5.0")
+        self.assertEqual(tools.components_of("node", lk), ["node"])
+        plan = tools.make_plan(lk, False)
+        self.assertTrue(plan["tools"]["node"]["needed"] and plan["tools"]["deno"]["needed"])
+        seen = [c for t in tools.configured_tools(lk) for c in tools.components_of(t, lk)]
+        self.assertEqual(sorted(seen), sorted(lk), "every component still belongs to exactly one tool")
+
+    def test_they_are_experimental_and_never_required(self):
+        lk = lock_with_js()
+        self.assertEqual(set(tools.EXPERIMENTAL_TOOLS), {"newpipe", "node", "deno"})
+        self.assertEqual(set(tools.JS_TOOLS), {"node", "deno"})
+        req = tools.required_artifacts(tools.make_plan(lk, False))
+        self.assertFalse([n for n in req if "node" in n or "deno" in n], req)
+        self.assertNotIn("node", tools.ANDROID_TOOLS)
+
+    def test_a_new_node_version_is_the_only_thing_needed_when_the_rest_is_released(self):
+        lk = lock_with_js()
+        released = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in ("yt-dlp", "cpython", "ffmpeg", "newpipe", "deno")}
+        plan = tools.make_plan(lk, True, released.get)
+        self.assertEqual({t for t, p in plan["tools"].items() if p["needed"]}, {"node"})
+
+    def test_step_outputs_exist_for_node_and_deno(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out"
+            tools.write_outputs(tools.make_plan(lock_with_js(), False), str(out))
+            kv = dict(line.split("=", 1) for line in out.read_text().splitlines())
+            self.assertEqual((kv["node_ver"], kv["node_tag"], kv["node_needed"]), ("24.1.0", "node-v24.1.0", "true"))
+            self.assertEqual((kv["deno_ver"], kv["deno_tag"]), ("2.5.0", "deno-v2.5.0"))
 
 
 class Resolve(unittest.TestCase):
@@ -109,7 +158,7 @@ class Plan(unittest.TestCase):
         released = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in ("cpython", "ffmpeg", "newpipe")}
         only = tools.required_artifacts(tools.make_plan(lk, True, released.get))
         self.assertEqual(sorted(only), ["smoke-passed-x86_64", "viddown-native-yt-dlp"])
-        everything = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in tools.TOOLS}
+        everything = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in tools.configured_tools(lk)}
         self.assertEqual(tools.required_artifacts(tools.make_plan(lk, True, everything.get)), [])
 
     def test_cli_writes_step_outputs_for_the_workflow(self):

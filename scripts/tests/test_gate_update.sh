@@ -35,8 +35,19 @@ import json, sys
 sys.path.insert(0, "scripts/ci")
 import tools
 lock = tools.load_lock()
-released = {tools.base_tag(t, lock): tools.content_id(t, lock) for t in tools.TOOLS}
+released = {tools.base_tag(t, lock): tools.content_id(t, lock) for t in tools.configured_tools(lock)}
 print(json.dumps(tools.make_plan(lock, True, released.get)))
+PY
+)"
+# a plan in which node and deno (experimental, pinned after the first update-sources PR) have a new version too
+PLAN_WITH_JS="$(python3 - <<'PY'
+import copy, json, sys
+sys.path.insert(0, "scripts/ci")
+import tools
+lock = copy.deepcopy(tools.load_lock())
+for n, v in (("node", "24.1.0"), ("deno", "2.5.0")):
+    lock[n] = {"kind": "js-runtime", "version": v, "license": "MIT", "commit": "a" * 40, "sources": []}
+print(json.dumps(tools.make_plan(lock, False)))
 PY
 )"
 # artifacts of a run in which every tool was built (+ an experimental ABI + the smoke marker)
@@ -63,6 +74,8 @@ run() {  # run <name> <yes|no> [VAR=value ...]   yes = must merge, no = must NOT
 run "all conditions met, auto-merge on"                 yes
 grep -qx 'merge_sha=feed456' "$W/out" || { echo "FAIL the merge commit sha was not reported for the release job"; fails=$((fails + 1)); }
 grep -q -- '--match-head-commit abc123' "$FAKE_LOG" || { echo "FAIL merge did not pin the head commit"; fails=$((fails + 1)); }
+run "node and deno builds failed (experimental): still merged"  yes "PLAN_JSON=$PLAN_WITH_JS"
+run "node/deno failed AND a required zip is missing"     no  "PLAN_JSON=$PLAN_WITH_JS" "FAKE_ARTIFACTS=${BOTH/viddown-native-yt-dlp /}"
 run "smoke test did not pass (no marker artifact)"       no  "FAKE_ARTIFACTS=${BOTH/smoke-passed-x86_64/}"
 grep -qx 'merge_sha=' "$W/out" || { echo "FAIL merge_sha must be empty when nothing was merged"; fails=$((fails + 1)); }
 grep -q "smoke-passed-x86_64" "$FAKE_COMMENT" || { echo "FAIL the comment does not name the missing smoke marker"; fails=$((fails + 1)); }

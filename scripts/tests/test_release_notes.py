@@ -57,6 +57,25 @@ class ReleaseNotes(unittest.TestCase):
         self.assertNotIn("**x86_64**: built", t)
         self.assertNotIn("**x86**: built", t)
 
+    def test_node_and_deno_notes_are_honest_about_what_ran(self):
+        import copy
+        lk = copy.deepcopy(tools.load_lock())
+        for name, ver in (("node", "24.1.0"), ("deno", "2.5.0")):
+            lk[name] = {"kind": "js-runtime", "version": ver, "license": "MIT", "commit": "c" * 40, "sources": []}
+        import release_notes
+        n = release_notes.build_notes("node", {"components": lk}, "node-v24.1.0", ["viddown-native-node-x86_64-24.1.0.zip", "viddown-native-node-arm64-v8a-24.1.0.zip"], None, None, None)
+        self.assertIn("**Experimental.**", n)
+        self.assertIn("**x86_64**: built, and executed in CI", n)
+        self.assertIn("**arm64-v8a**: built from source, **not run-tested in CI**", n)
+        self.assertIn("| node | 24.1.0 | MIT |", n)
+        self.assertNotIn("| cpython |", n)
+        d = release_notes.build_notes("deno", {"components": lk}, "deno-v2.5.0", ["viddown-native-deno-x86_64-2.5.0.zip"], None, None, None)
+        self.assertIn("V8 is **not** built here", d)
+        self.assertIn("**x86_64**: built, and executed in CI", d)
+        self.assertNotIn("armeabi-v7a", d, "an ABI that was not built is not mentioned")
+        m = tools.CONTENT_ID_RX.search(d)
+        self.assertEqual(m.group(1), tools.content_id("deno", lk))
+
     def test_notes_carry_the_content_id_that_tools_py_reads_back(self):
         t = self.notes("ffmpeg", ["viddown-native-ffmpeg-x86_64-8.1.3.zip"])
         lock = tools.load_lock()

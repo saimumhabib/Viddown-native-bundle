@@ -5,7 +5,7 @@
 usage: release_notes.py --lock native/sources.lock.toml --tool TOOL --tag TAG --assets DIR
                         [--pr N] [--run-url URL] [--repo owner/name]
 
-TOOL is yt-dlp, cpython, ffmpeg or newpipe (see tools.py). Only states what is true: x86_64 is the one ABI
+TOOL is yt-dlp, cpython, ffmpeg, newpipe, node or deno (see tools.py). Only states what is true: x86_64 is the one ABI
 whose binaries are executed in CI (emulator smoke test, together with the CURRENT versions of the other two
 Android tools); every other ABI is "built, not run-tested". ABIs are read from the zip names found in --assets.
 The NewPipe helper zips exist only if the native executable passed its self-test in CI, and the notes say
@@ -25,7 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tools  # noqa: E402
 
 RUN_TESTED = {"x86_64": "emulator smoke test on Android API 24 and 34 passed"}
-ABI_RX = {t: re.compile(rf"^viddown-native-{t}-(arm64-v8a|armeabi-v7a|x86_64|x86)-.+\.zip$") for t in ("cpython", "ffmpeg")}
+ABI_RX = {t: re.compile(rf"^viddown-native-{t}-(arm64-v8a|armeabi-v7a|x86_64|x86)-.+\.zip$")
+          for t in ("cpython", "ffmpeg", "node", "deno")}
+JS_RUN_TESTED = "emulator smoke test on Android API 24 and 34 passed: version, JavaScript evaluation, and a script read from stdin"
 NEWPIPE_RX = re.compile(r"^viddown-native-newpipe-(linux-x86_64|windows-x86_64)-.+\.zip$")
 
 WHAT = {
@@ -37,6 +39,13 @@ WHAT = {
               "with a minimal LGPL-only configuration (remux / merge of files yt-dlp already downloaded; not a downloader).",
     "newpipe": "The NewPipe helper for desktop: NewPipe Extractor compiled to a native Windows/Linux executable "
                "(GraalVM native-image), no Java needed on the user's machine.",
+    "node": "**Experimental.** Node.js **built from source** in GitHub Actions for Android, one zip per ABI: a single executable "
+            "(`jniLibs/<abi>/libviddown_node.so`, V8 built from source with it), trimmed for size (no ICU, inspector, npm, corepack). "
+            "A JavaScript runtime for yt-dlp (yt-dlp-ejs).",
+    "deno": "**Experimental.** Deno **built from source** (Rust, `cargo build --locked`, fat LTO, stripped) in GitHub Actions for Android, "
+            "one zip per ABI: a single executable (`jniLibs/<abi>/libviddown_deno.so`). V8 is **not** built here: it is the static "
+            "library the Deno project publishes (rusty_v8), whose name and the digest GitHub reports for it are recorded in "
+            "`BUILD_INFO.json`. An ABI appears only if that library exists for it. A JavaScript runtime for yt-dlp (yt-dlp-ejs).",
 }
 
 
@@ -68,6 +77,16 @@ def build_notes(tool: str, lock: dict, tag: str, assets: list[str], pr: str | No
             else:
                 out.append(f"- **{abi}**: built from source, **not run-tested in CI** "
                            "(the CI emulator is x86_64; this ABI needs a run on a device).")
+    elif tool in tools.JS_TOOLS:
+        abis = sorted(m.group(1) for n in assets if (m := ABI_RX[tool].match(n)))
+        for abi in abis:
+            if abi in RUN_TESTED:
+                out.append(f"- **{abi}**: built, and executed in CI: {JS_RUN_TESTED}.")
+            else:
+                out.append(f"- **{abi}**: built from source, **not run-tested in CI** "
+                           "(the CI emulator is x86_64; this ABI needs a run on a device).")
+        out.append("- Released only because the x86_64 binary passed that emulator smoke test; the tool is **experimental**, "
+                   "so a failed build of it never holds back the other tools.")
     elif tool == "yt-dlp":
         out.append("- Assembled from hash-verified sources; reports its own version in the x86_64 emulator smoke test "
                    f"(API 24 and 34), including inspecting and downloading from a local test server.")

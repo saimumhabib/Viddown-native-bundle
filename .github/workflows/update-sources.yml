@@ -11,7 +11,7 @@ name: update-sources
 #               manual runs   : the "auto_release" input
 # Variables live in Settings > Secrets and variables > Actions > Variables.
 #
-# Releases are PER TOOL (yt-dlp-v<version>, cpython-v<version>, ffmpeg-v<version>, newpipe-v<version>; the tag is
+# Releases are PER TOOL (yt-dlp-v<version>, cpython-v<version>, ffmpeg-v<version>, newpipe-v<version>, node-v<version>, deno-v<version>; the tag is
 # the tool's own version from the lock file). Only the tools whose version is new in the PR are built and released;
 # see scripts/ci/tools.py. Nothing here asks for a tag.
 on:
@@ -57,7 +57,7 @@ jobs:
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           branch: auto/update-sources
-          title: "Update upstream sources (yt-dlp / CPython / FFmpeg / ...)"
+          title: "Update upstream sources (yt-dlp / CPython / FFmpeg / Node.js / Deno ...)"
           commit-message: "native: update sources.lock.toml (proposed by update-sources workflow)"
           body-path: pr-body.md
           add-paths: native/sources.lock.toml
