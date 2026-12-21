@@ -70,32 +70,52 @@ class NodeFlags(unittest.TestCase):
         kept, dropped = jsrt.filter_flags("  --without-inspectors-extra\n", ["--without-inspector"])
         self.assertEqual((kept, dropped), ([], ["--without-inspector"]))
 
-    ANDROID_CONFIGURE = '#!/bin/bash\nARCH=$3\nexport CC=clang\n\n./configure --dest-cpu=$DEST_CPU --dest-os=android --openssl-no-asm --cross-compiling\n'
+    def node_tree(self, d: Path) -> Path:
+        """A stand-in for a Node.js source tree: Node's `configure` is a sh script that runs configure.py."""
+        (d / "configure.py").write_text("import sys\nprint('ARGS:', ' '.join(sys.argv[1:]))\n")
+        (d / "configure.py").chmod(0o755)
+        (d / "configure").write_text('#!/bin/sh\nexec python3 configure.py "$@"\n')
+        (d / "configure").chmod(0o755)
+        return d
 
-    def test_android_configure_gets_the_extra_flags_variable(self):
-        out = jsrt.inject_extra_flags(self.ANDROID_CONFIGURE)
-        self.assertIn("--cross-compiling ${NODE_EXTRA_CONFIGURE_FLAGS:-}", out)
-        self.assertEqual(out.count("./configure"), 1)
-        self.assertEqual(jsrt.inject_extra_flags(out), out, "idempotent")
+    def run_in(self, d: Path, cmd: list[str], flags: str | None):
+        env = {"PATH": "/usr/bin:/bin"}
+        if flags is not None:
+            env["NODE_EXTRA_CONFIGURE_FLAGS"] = flags
+        return subprocess.run(cmd, cwd=d, capture_output=True, text=True, env=env)
 
-    def test_an_unrecognised_android_configure_is_refused_not_guessed(self):
-        for text in ("#!/bin/bash\necho nothing\n",
-                     "./configure --a\n./configure --b\n",
-                     "./configure --dest-cpu=arm \\\n   --dest-os=android\n"):
-            with self.assertRaises(jsrt.JsrtError):
-                jsrt.inject_extra_flags(text)
+    def test_every_way_into_configure_gets_the_extra_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = self.node_tree(Path(d))
+            jsrt.install_configure_shim(d)
+            for cmd in (["./configure", "--dest-os=android"], ["python3", "configure.py", "--dest-os=android"],
+                        ["./configure.py", "--dest-os=android"]):
+                r = self.run_in(d, cmd, "--without-npm --with-intl=none")
+                self.assertEqual(r.stdout.strip(), "ARGS: --dest-os=android --without-npm --with-intl=none", (cmd, r.stderr))
 
-    def test_the_injected_script_really_passes_the_flags(self):
+    def test_without_the_variable_nothing_is_added(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = self.node_tree(Path(d))
+            jsrt.install_configure_shim(d)
+            self.assertEqual(self.run_in(d, ["./configure", "--dest-os=android"], None).stdout.strip(), "ARGS: --dest-os=android")
+
+    def test_the_shim_keeps_the_real_script_and_the_exit_code(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            (d / "configure").write_text('#!/bin/sh\necho "ARGS: $*"\n')
-            (d / "configure").chmod(0o755)
-            (d / "android-configure").write_text(jsrt.inject_extra_flags(self.ANDROID_CONFIGURE.replace("export CC=clang\n", "")))
-            r = subprocess.run(["bash", "android-configure"], cwd=d, capture_output=True, text=True,
-                               env={"NODE_EXTRA_CONFIGURE_FLAGS": "--without-npm --with-intl=none", "PATH": "/usr/bin:/bin", "DEST_CPU": "arm"})
-            self.assertIn("--cross-compiling --without-npm --with-intl=none", r.stdout)
-            r = subprocess.run(["bash", "android-configure"], cwd=d, capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
-            self.assertTrue(r.stdout.strip().endswith("--cross-compiling"), "unset variable adds nothing")
+            (d / "configure.py").write_text("import sys\nsys.exit(3)\n")
+            jsrt.install_configure_shim(d)
+            self.assertTrue((d / "configure_real.py").is_file())
+            self.assertEqual(self.run_in(d, ["python3", "configure.py"], "--x").returncode, 3)
+
+    def test_a_second_install_or_a_missing_script_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = self.node_tree(Path(d))
+            jsrt.install_configure_shim(d)
+            with self.assertRaises(jsrt.JsrtError):
+                jsrt.install_configure_shim(d)
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(jsrt.JsrtError):
+                jsrt.install_configure_shim(d)
 
 
 class V8(unittest.TestCase):

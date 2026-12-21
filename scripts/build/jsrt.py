@@ -7,7 +7,7 @@ usage:
   jsrt.py node-arch <abi>                         the <arch> argument of Node's android-configure
   jsrt.py filter-flags <help.txt> <flag>...       keep only the `configure` flags the pinned Node source knows;
                                                   the dropped ones go to stderr (a renamed flag must not break the build)
-  jsrt.py inject-android-configure <file>         let Node's own android-configure pass $NODE_EXTRA_CONFIGURE_FLAGS to ./configure
+  jsrt.py install-configure-shim <node-src-dir>   make Node's configure.py also read $NODE_EXTRA_CONFIGURE_FLAGS
   jsrt.py v8-version <Cargo.lock>                 version of the `v8` crate (rusty_v8) the pinned Deno source builds against
   jsrt.py v8-check <version> <abi> --out FILE     is there an official rusty_v8 static library for this ABI? exit 0 = yes,
                                                   3 = no (reason on stderr). The answer, names and digests GitHub publishes go to FILE
@@ -74,24 +74,37 @@ def filter_flags(help_text: str, flags: list[str] | tuple[str, ...]) -> tuple[li
     return kept, dropped
 
 
-def inject_extra_flags(text: str, var: str = "NODE_EXTRA_CONFIGURE_FLAGS") -> str:
-    """Make the single `./configure ...` line of Node's android-configure append ${VAR:-}.
+CONFIGURE_SHIM = '''#!/usr/bin/env python3
+# Installed by scripts/build/jsrt.py (viddown-native-bundle). The real script is configure_real.py.
+# Appends the options in $NODE_EXTRA_CONFIGURE_FLAGS to whatever android-configure passes, however it calls configure.
+import os
+import runpy
+import shlex
+import sys
 
-    android-configure sets up the NDK toolchain (CC, CXX, GYP_DEFINES) and then runs ./configure with fixed options;
-    this is how extra options reach it without re-implementing its toolchain setup. Refuses (loudly) anything it does
-    not recognise, so a changed upstream script can never silently lose our flags.
+here = os.path.dirname(os.path.abspath(__file__))
+sys.argv.extend(shlex.split(os.environ.get("NODE_EXTRA_CONFIGURE_FLAGS", "")))
+runpy.run_path(os.path.join(here, "configure_real.py"), run_name="__main__")
+'''
+
+
+def install_configure_shim(src_dir: str | Path) -> None:
+    """Put a shim in front of Node's configure.py.
+
+    android-configure sets up the NDK toolchain (CC, CXX, GYP_DEFINES) and then runs Node's configure with fixed options.
+    Instead of editing android-configure (whose text changes between Node versions) we make configure.py itself accept extra
+    options from the environment: every route into it (./configure, python3 configure.py, ./configure.py) goes through the shim.
     """
-    if f"${{{var}" in text or f"${var}" in text:
-        return text
-    lines = text.split("\n")
-    idx = [i for i, ln in enumerate(lines) if re.match(r"^\s*(exec\s+)?\./configure(\s|$)", ln)]
-    if len(idx) != 1:
-        raise JsrtError(f"android-configure: expected exactly one './configure' line, found {len(idx)}")
-    ln = lines[idx[0]]
-    if ln.rstrip().endswith("\\"):
-        raise JsrtError("android-configure: the './configure' line continues on the next line; cannot inject flags safely")
-    lines[idx[0]] = ln.rstrip() + f" ${{{var}:-}}"
-    return "\n".join(lines)
+    d = Path(src_dir)
+    real, shim, real_new = d / "configure.py", d / "configure.py", d / "configure_real.py"
+    if real_new.exists():
+        raise JsrtError("configure.py was already replaced by the shim")
+    if not real.is_file():
+        raise JsrtError(f"{d}: this Node.js source has no configure.py")
+    mode = real.stat().st_mode
+    real.rename(real_new)
+    shim.write_text(CONFIGURE_SHIM)
+    shim.chmod(mode | 0o111)
 
 
 # ------------------------------------------------------------------ Deno / rusty_v8
@@ -263,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     ff = sub.add_parser("filter-flags")
     ff.add_argument("help_file")
     ff.add_argument("flags", nargs="+")
-    sub.add_parser("inject-android-configure").add_argument("file")
+    sub.add_parser("install-configure-shim").add_argument("src_dir")
     sub.add_parser("v8-version").add_argument("cargo_lock")
     vc = sub.add_parser("v8-check")
     vc.add_argument("version")
@@ -285,9 +298,8 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(kept))
             for d in dropped:
                 print(f"note: this Node.js source has no configure flag {d.split('=')[0]}; left out", file=sys.stderr)
-        elif a.cmd == "inject-android-configure":
-            p = Path(a.file)
-            p.write_text(inject_extra_flags(p.read_text()))
+        elif a.cmd == "install-configure-shim":
+            install_configure_shim(a.src_dir)
         elif a.cmd == "v8-version":
             print(v8_crate_version(Path(a.cargo_lock).read_text()))
         elif a.cmd == "v8-check":

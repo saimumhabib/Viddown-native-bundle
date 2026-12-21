@@ -6,9 +6,10 @@
 #
 # usage: build_node.sh <abi>      arm64-v8a | x86_64 | armeabi-v7a | x86
 #
-# How: Node's own `android-configure <ndk> <api> <arch>` sets up the NDK toolchain and runs ./configure for Android.
-# We only add size/speed options to that ./configure call (a flag the pinned source does not know is dropped, not fatal),
-# and use `make`. Environment hygiene as in build_python.sh: the NDK variables are loaded in a subshell only to learn
+# How: Node's own `android-configure <ndk> <api> <arch>` sets up the NDK toolchain and runs Node's configure for Android.
+# We do not edit that script (its text differs between Node versions). A small shim in front of configure.py appends our
+# size/speed options from $NODE_EXTRA_CONFIGURE_FLAGS (a flag the pinned source does not know is dropped, not fatal);
+# then `make`. Environment hygiene as in build_python.sh: the NDK variables are loaded in a subshell only to learn
 # where the NDK is; Node's build then runs with a clean environment (its host tools must use the host compiler).
 # 32-bit ABIs need a 32-bit host toolchain for V8's snapshot generator (gcc-multilib / g++-multilib).
 #
@@ -52,9 +53,8 @@ done
 
 # ---------------------------------------------------------------- 2. configure options
 [ -f android-configure ] || die "this Node.js source has no android-configure (is it still supported?)"
-python3 "$JSRT" inject-android-configure android-configure || die "cannot add our options to android-configure (see above)"
-grep -q 'NODE_EXTRA_CONFIGURE_FLAGS' android-configure || die "android-configure was not patched"
-chmod +x android-configure
+say "android-configure of this Node.js version (kept in the log on purpose):"
+sed 's/^/    | /' android-configure >&2
 
 ./configure --help > "$W/configure-help.txt" 2>&1 || die "./configure --help failed"
 wanted=("--with-intl=${NODE_INTL:-none}" --without-inspector --without-npm --without-corepack --without-report \
@@ -62,12 +62,18 @@ wanted=("--with-intl=${NODE_INTL:-none}" --without-inspector --without-npm --wit
 mapfile -t extra < <(python3 "$JSRT" filter-flags "$W/configure-help.txt" "${wanted[@]}")
 export NODE_EXTRA_CONFIGURE_FLAGS="${extra[*]}"
 say "extra configure flags: $NODE_EXTRA_CONFIGURE_FLAGS"
+python3 "$JSRT" install-configure-shim "$W" || die "cannot put the configure shim in place (see above)"   # after --help: that needed the real script
 
 # 16 KB-page-size aligned segments (Android 15+ devices, Google Play); the linker reads LDFLAGS when make links.
 export LDFLAGS="-Wl,-z,max-page-size=16384"
 
 # ---------------------------------------------------------------- 3. configure + build
+chmod +x android-configure
 ./android-configure "$NDK_ROOT" "$ANDROID_API_LEVEL" "$NODE_ARCH"
+[ -f config.gypi ] || die "android-configure finished but did not run Node's configure (no config.gypi); its text is in the log above"
+if [ -n "$NODE_EXTRA_CONFIGURE_FLAGS" ] && [ -f config.status ] && ! grep -q -- "${extra[0]}" config.status; then
+  say "WARNING: config.status does not show our extra flags; check that the shim was used"
+fi
 make -j "$(nproc)"
 
 BIN="$W/out/Release/node"
