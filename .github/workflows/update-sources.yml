@@ -57,7 +57,7 @@ jobs:
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           branch: auto/update-sources
-          title: "Update upstream sources (yt-dlp / CPython / FFmpeg / Node.js / Deno ...)"
+          title: "Update upstream sources (yt-dlp / CPython / FFmpeg / ...)"
           commit-message: "native: update sources.lock.toml (proposed by update-sources workflow)"
           body-path: pr-body.md
           add-paths: native/sources.lock.toml
@@ -172,3 +172,17 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           ASSETS_DIR: release-assets
         run: scripts/ci/release_update.sh
+
+  # Node.js and Deno take hours (Deno compiles V8), so the update PR is not held up by them: they are built,
+  # smoke-tested and released here, after the merge. Only versions without a release are built.
+  runtimes:
+    name: build and release new node / deno versions
+    needs: [propose, gate, release]
+    if: ${{ always() && needs.gate.outputs.merged == 'true' && needs.gate.outputs.release == 'true' && needs.gate.outputs.merge_sha != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-native.yml
+    with:
+      ref: ${{ needs.gate.outputs.merge_sha }}
+      release: true
+      runtimes: true

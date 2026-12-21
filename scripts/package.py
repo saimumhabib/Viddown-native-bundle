@@ -3,15 +3,15 @@
 """Package ONE TOOL (not the whole bundle) into a versioned zip with provenance.
 
 usage: package.py <yt-dlp|cpython|ffmpeg|node|deno> [<abi>] --version-tag VERSION
-                  [--dist dist] [--sources build/sources] [--build build] [--lock native/sources.lock.toml]
+                  [--dist dist] [--sources build/sources] [--build build]
 
 Each tool is released on its own (tag = <tool>-v<version>, see scripts/ci/tools.py), so each gets its own zip:
 
   viddown-native-yt-dlp-VERSION.zip            no ABI; yt-dlp + its pure-Python dependencies
   viddown-native-cpython-ABI-VERSION.zip       CPython + OpenSSL + libffi + the stdlib for that ABI
   viddown-native-ffmpeg-ABI-VERSION.zip        FFmpeg + FFprobe for that ABI
-  viddown-native-node-ABI-VERSION.zip          Node.js for that ABI (one executable, libviddown_node.so)      [experimental]
-  viddown-native-deno-ABI-VERSION.zip          Deno for that ABI (one executable, libviddown_deno.so)         [experimental]
+  viddown-native-node-ABI-VERSION.zip          Node.js for that ABI (from dist/node/ABI)
+  viddown-native-deno-ABI-VERSION.zip          Deno for that ABI (from dist/deno/ABI)
 
 Layout of every zip (consumed by the VidDown app repo; the three Android zips extract into one tree):
   jniLibs/<abi>/*.so            executables + shared libs (extractNativeLibs=true in the app)   [cpython, ffmpeg]
@@ -39,9 +39,6 @@ sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 import tools  # noqa: E402  (which components belong to which tool)
 
 FFMPEG_BINARIES = {"libffmpeg.so", "libffprobe.so"}
-JS_BINARIES = {"libviddown_node.so", "libviddown_deno.so"}
-# node and deno are built by their own scripts into their own tree: dist/<tool>/<abi>/ (jniLibs/, metadata/, licenses/)
-OWN_TREE_TOOLS = ("node", "deno")
 LIC_RX = re.compile(r"^(LICEN[SC]E|COPYING|NOTICE|AUTHORS)([-._].*)?$", re.I)
 
 
@@ -61,8 +58,8 @@ def collect(tool: str, abi: str | None, dist: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     if tool == "yt-dlp":
         roots = [dist / "shared"]
-    elif tool in OWN_TREE_TOOLS:
-        roots = [dist / tool / abi]
+    elif tool in tools.RUNTIME_TOOLS:
+        roots = [dist / tool / abi]      # their own tree, so they never end up in the cpython zip
     else:
         roots = [dist / abi]
     for part in roots:
@@ -75,7 +72,7 @@ def collect(tool: str, abi: str | None, dist: Path) -> dict[str, bytes]:
             if tool == "ffmpeg":
                 keep = (rel.startswith("jniLibs/") and f.name in FFMPEG_BINARIES) or rel.startswith("metadata/")
             elif tool == "cpython":
-                keep = (rel.startswith("jniLibs/") and f.name not in FFMPEG_BINARIES | JS_BINARIES) or rel.startswith("assets/")
+                keep = (rel.startswith("jniLibs/") and f.name not in FFMPEG_BINARIES) or rel.startswith("assets/")
             else:
                 keep = True
             if keep:
@@ -87,12 +84,11 @@ def collect(tool: str, abi: str | None, dist: Path) -> dict[str, bytes]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("tool", choices=sorted(tools.TOOLS))
+    ap.add_argument("tool", choices=["yt-dlp", "cpython", "ffmpeg", "node", "deno"])
     ap.add_argument("abi", nargs="?")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
     ap.add_argument("--sources", default=str(ROOT / "build" / "sources"))
     ap.add_argument("--build", default=str(ROOT / "build"))
-    ap.add_argument("--lock", default=str(ROOT / "native" / "sources.lock.toml"))
     ap.add_argument("--version-tag", required=True, help="the tool's version, as in the release tag <tool>-v<version>")
     a = ap.parse_args()
     if tools.TOOLS[a.tool]["abi"] and not a.abi:
@@ -100,9 +96,7 @@ def main() -> int:
     if not tools.TOOLS[a.tool]["abi"] and a.abi:
         ap.error(f"{a.tool} has no ABI; do not give one")
     dist, src = Path(a.dist), Path(a.sources)
-    comps = tomllib.loads(Path(a.lock).read_text())["components"]
-    if not tools.configured(a.tool, comps):
-        raise SystemExit(f"{a.tool} is not in the lock file ({a.lock}); run the update-sources workflow to pin it first")
+    comps = tomllib.loads((ROOT / "native" / "sources.lock.toml").read_text())["components"]
     mine = tools.components_of(a.tool, comps)
 
     files = collect(a.tool, a.abi, dist)
@@ -128,7 +122,9 @@ def main() -> int:
     files["LICENSE"] = (ROOT / "LICENSE").read_bytes() if (ROOT / "LICENSE").exists() else b""
 
     ndk = None
-    if a.abi:
+    if "metadata/ndk-version.txt" in files:          # builds that choose their own NDK record it
+        ndk = files["metadata/ndk-version.txt"].decode().strip()
+    elif a.abi:
         for env_sh in (Path(a.build) / "work" / a.abi / "cpython" / "Android" / "android-env.sh",
                        Path(a.build) / "work" / a.abi / "cpython-env" / "Android" / "android-env.sh"):
             if env_sh.exists():
@@ -142,8 +138,6 @@ def main() -> int:
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "repo_commit": git_sha(), "android_ndk": ndk, "android_api_level": 24 if a.abi else None,
         "components": used,
-        # what the build script recorded about itself (toolchain, flags, V8 library, sizes), if it wrote anything
-        "build": json.loads(files["metadata/build.json"]) if "metadata/build.json" in files else None,
         "unverified_notes": [
             "Built by CI; an ABI is only claimed as verified once its emulator smoke test passed.",
         ],

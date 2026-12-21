@@ -1,0 +1,28 @@
+This reverts https://github.com/chromium/chromium/commit/8e3c5a8ae87e6834670e4777876e77ecba0046a1
+
+--- a/build/config/android/config.gni
++++ b/build/config/android/config.gni
+@@ -151,7 +151,12 @@ if (is_android) {
+     }
+   }
+ 
+-  android_ndk_root = "//third_party/android_toolchain/ndk"
++  if (!defined(default_android_ndk_root)) {
++    default_android_ndk_root = "//third_party/android_toolchain/ndk"
++    default_android_ndk_version = "r28"
++  } else {
++    assert(defined(default_android_ndk_version))
++  }
+ 
+   public_android_sdk_root = "//third_party/android_sdk/public"
+   public_android_sdk_platform_version = "37.2"
+@@ -225,6 +230,9 @@ if (is_android) {
+          "SDK release " + android_sdk_release + " not recognized.")
+ 
+   declare_args() {
++    android_ndk_root = default_android_ndk_root
++    android_ndk_version = default_android_ndk_version
++
+     android_ndk_api_level = default_min_sdk_version
+ 
+     if (current_cpu == "riscv64" && default_min_sdk_version < 37) {

@@ -24,8 +24,8 @@ class Tags(unittest.TestCase):
             self.assertEqual(tools.base_tag(tool, lk), f"{tool}-v{lk[comp]['version']}")
 
     def test_tag_never_needs_to_be_typed_and_has_no_date(self):
-        for tool in tools.configured_tools(lock_with_js()):
-            self.assertNotIn("native-v", tools.base_tag(tool, lock_with_js()))
+        for tool in tools.TOOLS:
+            self.assertNotIn("native-v", tools.base_tag(tool, lock()))
 
     def test_version_of_tag_roundtrip_and_suffix(self):
         self.assertEqual(tools.version_of_tag("cpython", "cpython-v3.14.10"), "3.14.10")
@@ -41,57 +41,8 @@ class Tags(unittest.TestCase):
         self.assertIn("py-requests", yt)
         self.assertNotIn("cpython", yt)
         # every component of the lock file belongs to exactly one tool, nothing is shipped unreleased
-        seen = [c for t in tools.configured_tools(lk) for c in tools.components_of(t, lk)]
+        seen = [c for t in tools.TOOLS for c in tools.components_of(t, lk)]
         self.assertEqual(sorted(seen), sorted(lk))
-
-
-def lock_with_js():
-    """The real lock plus node and deno entries, as they look once update-sources has pinned them."""
-    lk = lock()
-    lk["node"] = {"kind": "js-runtime", "version": "24.1.0", "license": "MIT", "commit": "a" * 40, "sources": []}
-    lk["deno"] = {"kind": "js-runtime", "version": "2.5.0", "license": "MIT", "commit": "b" * 40, "sources": []}
-    return lk
-
-
-class JsRuntimes(unittest.TestCase):
-    def test_tools_that_are_not_in_the_lock_yet_are_left_out_of_the_plan(self):
-        lk = lock()
-        self.assertNotIn("node", lk)
-        self.assertEqual(tools.configured_tools(lk), ["yt-dlp", "cpython", "ffmpeg", "newpipe"])
-        self.assertNotIn("node", tools.make_plan(lk, False)["tools"])
-        self.assertNotIn("deno", tools.make_plan(lk, False)["tools"])
-
-    def test_once_pinned_they_are_planned_with_their_own_tags(self):
-        lk = lock_with_js()
-        self.assertEqual(tools.base_tag("node", lk), "node-v24.1.0")
-        self.assertEqual(tools.base_tag("deno", lk), "deno-v2.5.0")
-        self.assertEqual(tools.components_of("node", lk), ["node"])
-        plan = tools.make_plan(lk, False)
-        self.assertTrue(plan["tools"]["node"]["needed"] and plan["tools"]["deno"]["needed"])
-        seen = [c for t in tools.configured_tools(lk) for c in tools.components_of(t, lk)]
-        self.assertEqual(sorted(seen), sorted(lk), "every component still belongs to exactly one tool")
-
-    def test_they_are_experimental_and_never_required(self):
-        lk = lock_with_js()
-        self.assertEqual(set(tools.EXPERIMENTAL_TOOLS), {"newpipe", "node", "deno"})
-        self.assertEqual(set(tools.JS_TOOLS), {"node", "deno"})
-        req = tools.required_artifacts(tools.make_plan(lk, False))
-        self.assertFalse([n for n in req if "node" in n or "deno" in n], req)
-        self.assertNotIn("node", tools.ANDROID_TOOLS)
-
-    def test_a_new_node_version_is_the_only_thing_needed_when_the_rest_is_released(self):
-        lk = lock_with_js()
-        released = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in ("yt-dlp", "cpython", "ffmpeg", "newpipe", "deno")}
-        plan = tools.make_plan(lk, True, released.get)
-        self.assertEqual({t for t, p in plan["tools"].items() if p["needed"]}, {"node"})
-
-    def test_step_outputs_exist_for_node_and_deno(self):
-        with tempfile.TemporaryDirectory() as d:
-            out = Path(d) / "out"
-            tools.write_outputs(tools.make_plan(lock_with_js(), False), str(out))
-            kv = dict(line.split("=", 1) for line in out.read_text().splitlines())
-            self.assertEqual((kv["node_ver"], kv["node_tag"], kv["node_needed"]), ("24.1.0", "node-v24.1.0", "true"))
-            self.assertEqual((kv["deno_ver"], kv["deno_tag"]), ("2.5.0", "deno-v2.5.0"))
 
 
 class Resolve(unittest.TestCase):
@@ -144,7 +95,7 @@ class Plan(unittest.TestCase):
         released = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in ("cpython", "ffmpeg", "newpipe")}
         plan = tools.make_plan(lk, True, released.get)
         self.assertEqual({t: p["needed"] for t, p in plan["tools"].items()},
-                         {"yt-dlp": True, "cpython": False, "ffmpeg": False, "newpipe": False})
+                         {"yt-dlp": True, "cpython": False, "ffmpeg": False, "newpipe": False, "node": True, "deno": True})
         self.assertEqual(plan["tools"]["cpython"]["tag"], tools.base_tag("cpython", lk))   # points at the existing release
 
     def test_required_artifacts_follow_the_plan(self):
@@ -158,7 +109,7 @@ class Plan(unittest.TestCase):
         released = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in ("cpython", "ffmpeg", "newpipe")}
         only = tools.required_artifacts(tools.make_plan(lk, True, released.get))
         self.assertEqual(sorted(only), ["smoke-passed-x86_64", "viddown-native-yt-dlp"])
-        everything = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in tools.configured_tools(lk)}
+        everything = {tools.base_tag(t, lk): tools.content_id(t, lk) for t in tools.TOOLS}
         self.assertEqual(tools.required_artifacts(tools.make_plan(lk, True, everything.get)), [])
 
     def test_cli_writes_step_outputs_for_the_workflow(self):
@@ -177,6 +128,82 @@ class Plan(unittest.TestCase):
             self.assertEqual(kv["cpython_tag"], tools.base_tag("cpython", lk))
             self.assertEqual(kv["cpython_ver"], tools.tool_version("cpython", lk))
             self.assertEqual(json.loads(kv["plan"])["tools"]["ffmpeg"]["needed"], False)
+
+
+class Runtimes(unittest.TestCase):
+    def test_tags_and_components(self):
+        lk = lock()
+        self.assertEqual(tools.base_tag("node", lk), f"node-v{lk['node']['version']}")
+        self.assertEqual(tools.base_tag("deno", lk), f"deno-v{lk['deno']['version']}")
+        self.assertEqual(tools.components_of("deno", lk), ["deno", "rusty-v8"])
+
+    def test_a_new_v8_alone_changes_the_deno_content_id(self):
+        lk = lock()
+        before = tools.content_id("deno", lk)
+        lk["rusty-v8"]["version"] = "999.0.0"
+        self.assertNotEqual(tools.content_id("deno", lk), before)
+
+    def test_never_required(self):
+        req = tools.required_artifacts(tools.make_plan(lock(), False))
+        self.assertFalse([n for n in req if "node" in n or "deno" in n])
+
+    def test_skip_leaves_them_out_of_plan_and_outputs(self):
+        plan = tools.make_plan(lock(), False, skip=("node", "deno"))
+        self.assertNotIn("node", plan["tools"])
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "o"
+            tools.write_outputs(plan, str(out))
+            self.assertIn("runtimes=[]\n", out.read_text())
+            tools.write_outputs(tools.make_plan(lock(), False), str(out))
+            self.assertIn('runtimes=["node","deno"]\n', out.read_text())
+
+
+class PublishRuntimes(unittest.TestCase):
+    def publish(self, zips, previous=None):
+        import publish_releases as pub
+        lk = lock()
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            assets = d / "assets"
+            assets.mkdir()
+            ver = tools.tool_version("node", lk)
+            for abi in zips:
+                (assets / f"viddown-native-node-{abi}-{ver}.zip").write_bytes(b"x")
+            calls, index = [], {}
+
+            def fake_gh(*args, check=True):
+                calls.append(args)
+                if args[:2] == ("release", "download") and previous:
+                    out = Path(args[args.index("--dir") + 1])
+                    out.mkdir(parents=True, exist_ok=True)
+                    (out / "components.json").write_text(json.dumps(previous))
+                if args[:2] == ("release", "upload"):
+                    index.update(json.loads(Path(args[3]).read_text()))
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            old_gh, old_argv = pub.gh, sys.argv
+            pub.gh = fake_gh
+            sys.argv = ["x", "--plan", json.dumps(tools.make_plan(lk, False)), "--assets", str(assets), "--lock",
+                        str(tools.LOCK), "--repo", "o/r", "--tmp", str(d / "t"), "--only", "node", "--only", "deno"]
+            try:
+                self.assertEqual(pub.main(), 0)
+            finally:
+                pub.gh, sys.argv = old_gh, old_argv
+            created = [a[2] for a in calls if a[:2] == ("release", "create") and a[2] != "index"]
+            return created, index["tools"]
+
+    def test_both_abis_are_released_and_other_tools_keep_their_index_entry(self):
+        previous = {"tools": {"cpython": {"tag": "cpython-vOLD"}}}
+        created, index = self.publish(["arm64-v8a", "x86_64"], previous)
+        self.assertEqual(created, [tools.base_tag("node", lock())])
+        self.assertEqual(index["node"]["abis_experimental"], [])
+        self.assertEqual(index["cpython"]["tag"], "cpython-vOLD")
+        self.assertNotIn("deno", index)
+
+    def test_one_abi_only_is_not_released(self):
+        created, index = self.publish(["x86_64"])
+        self.assertEqual(created, [])
+        self.assertNotIn("node", index)
 
 
 class GhLookup(unittest.TestCase):

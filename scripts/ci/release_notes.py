@@ -25,9 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tools  # noqa: E402
 
 RUN_TESTED = {"x86_64": "emulator smoke test on Android API 24 and 34 passed"}
-ABI_RX = {t: re.compile(rf"^viddown-native-{t}-(arm64-v8a|armeabi-v7a|x86_64|x86)-.+\.zip$")
-          for t in ("cpython", "ffmpeg", "node", "deno")}
-JS_RUN_TESTED = "emulator smoke test on Android API 24 and 34 passed: version, JavaScript evaluation, and a script read from stdin"
+ABI_RX = {t: re.compile(rf"^viddown-native-{t}-(arm64-v8a|armeabi-v7a|x86_64|x86)-.+\.zip$") for t in ("cpython", "ffmpeg", "node", "deno")}
 NEWPIPE_RX = re.compile(r"^viddown-native-newpipe-(linux-x86_64|windows-x86_64)-.+\.zip$")
 
 WHAT = {
@@ -39,13 +37,13 @@ WHAT = {
               "with a minimal LGPL-only configuration (remux / merge of files yt-dlp already downloaded; not a downloader).",
     "newpipe": "The NewPipe helper for desktop: NewPipe Extractor compiled to a native Windows/Linux executable "
                "(GraalVM native-image), no Java needed on the user's machine.",
-    "node": "**Experimental.** Node.js **built from source** in GitHub Actions for Android, one zip per ABI: a single executable "
-            "(`jniLibs/<abi>/libviddown_node.so`, V8 built from source with it), trimmed for size (no ICU, inspector, npm, corepack). "
-            "A JavaScript runtime for yt-dlp (yt-dlp-ejs).",
-    "deno": "**Experimental.** Deno **built from source** (Rust, `cargo build --locked`, fat LTO, stripped) in GitHub Actions for Android, "
-            "one zip per ABI: a single executable (`jniLibs/<abi>/libviddown_deno.so`). V8 is **not** built here: it is the static "
-            "library the Deno project publishes (rusty_v8), whose name and the digest GitHub reports for it are recorded in "
-            "`BUILD_INFO.json`. An ABI appears only if that library exists for it. A JavaScript runtime for yt-dlp (yt-dlp-ejs).",
+    "node": "Node.js (LTS) **built from source** in GitHub Actions for Android, one zip per ABI. A JavaScript runtime "
+            "for yt-dlp: `--js-runtimes node:<nativeLibraryDir>/libnode.so`. Node does not officially support Android; "
+            "the patches are in `patches/node/`. npm is not included.",
+    "deno": "Deno and its V8 engine **built from source** in GitHub Actions for Android, one zip per ABI. A JavaScript "
+            "runtime for yt-dlp: `--js-runtimes deno:<nativeLibraryDir>/libdeno.so` (set `DENO_DIR` and `TMPDIR` to "
+            "writable app directories). Deno does not officially support Android; the patches are in `patches/deno/` "
+            "and `patches/rusty-v8/`.",
 }
 
 
@@ -77,16 +75,14 @@ def build_notes(tool: str, lock: dict, tag: str, assets: list[str], pr: str | No
             else:
                 out.append(f"- **{abi}**: built from source, **not run-tested in CI** "
                            "(the CI emulator is x86_64; this ABI needs a run on a device).")
-    elif tool in tools.JS_TOOLS:
-        abis = sorted(m.group(1) for n in assets if (m := ABI_RX[tool].match(n)))
-        for abi in abis:
-            if abi in RUN_TESTED:
-                out.append(f"- **{abi}**: built, and executed in CI: {JS_RUN_TESTED}.")
+    elif tool in tools.RUNTIME_TOOLS:
+        for abi in sorted(m.group(1) for n in assets if (m := ABI_RX[tool].match(n))):
+            if abi == "x86_64":
+                out.append(f"- **{abi}**: built, and executed in CI on Android API 24 and 34 emulators: version, a script "
+                           "read from stdin and yt-dlp detecting the runtime. Loading the yt-dlp-ejs solver is checked only when "
+                           "the yt-dlp zip contains it. Solving a real YouTube challenge is **not** tested.")
             else:
-                out.append(f"- **{abi}**: built from source, **not run-tested in CI** "
-                           "(the CI emulator is x86_64; this ABI needs a run on a device).")
-        out.append("- Released only because the x86_64 binary passed that emulator smoke test; the tool is **experimental**, "
-                   "so a failed build of it never holds back the other tools.")
+                out.append(f"- **{abi}**: built from source, **not run-tested in CI** (needs a run on a device).")
     elif tool == "yt-dlp":
         out.append("- Assembled from hash-verified sources; reports its own version in the x86_64 emulator smoke test "
                    f"(API 24 and 34), including inspecting and downloading from a local test server.")

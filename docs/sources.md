@@ -95,10 +95,3 @@ Safety (enforced twice: in `update_source.py` and by the gate via `check_lock_up
 2. Run `python3 scripts/update_source.py pin --component NAME --write` (add `--repin` only if you are
    sure; otherwise the new source is pinned and existing pins are kept).
 3. Review the lock diff, commit. The weekly `source-health` workflow will keep checking it.
-
-`node` and `deno` (kind `js-runtime`) follow the same rules. Node.js has three sources (nodejs.org release tarball with its
-`SHASUMS256.txt`, GitHub tag archive, git tag); Deno has two (GitHub tag archive, git tag), which is the minimum the lock
-policy asks of a new version. Both are tracked inside one major line (`^v24...`, `^v2...`); a new major is a deliberate
-edit of the pattern. Deno's Rust crates are pinned by the source's own `Cargo.lock` (`--locked`); the V8 library is
-recorded, not pinned (see docs/architecture.md). Until the first `update-sources` PR that adds them is merged, the two
-components are not in the lock file and the tools are simply left out of every plan.

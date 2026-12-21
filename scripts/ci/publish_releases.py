@@ -11,9 +11,9 @@ tag the plan names (<tool>-v<version>, tools.py explains the .2/.3 suffix). Need
 
 Exit code: 0 = everything that had to be released was released (or nothing had to be); 2 = refused, nothing
 published, the reason is printed (markdown) on stdout; anything else = unexpected error.
-A refusal is all-or-nothing for the REQUIRED tools (yt-dlp, cpython, ffmpeg). The experimental tools (NewPipe, Node.js,
-Deno) are just left out when they are not complete: NewPipe without its zips, Node.js / Deno without their x86_64 zip or
-without the marker file smoke-passed-<tool>-x86_64.txt that is uploaded only after the emulator smoke test passed.
+A refusal is all-or-nothing for the REQUIRED tools (yt-dlp, cpython, ffmpeg). NewPipe, Node and Deno are
+experimental: without their zips they are just left out. Node and Deno are released only with BOTH ABIs, so a
+half-finished build is retried next time instead of being recorded as done. --only limits a run to some tools.
 
 `index` is a rolling release holding components.json: for every tool the tag and the asset names of the
 newest release, so an app needs ONE small download to learn what to fetch.
@@ -35,12 +35,6 @@ import release_notes  # noqa: E402
 import tools  # noqa: E402
 
 INDEX_TAG = "index"
-SKIP_TEXT = {
-    "newpipe": "the NewPipe helper did not produce a passing native executable.",
-    "node": "the Node.js x86_64 build did not pass the emulator smoke test (or was not built).",
-    "deno": "the Deno x86_64 build did not pass the emulator smoke test (or was not built; Deno needs the official V8 library, "
-            "which may not exist for every ABI).",
-}
 
 
 def sha256(path: Path) -> str:
@@ -64,21 +58,12 @@ def assets_of(tool: str, version: str, assets_dir: Path) -> list[Path]:
     return sorted(assets_dir.glob(f"viddown-native-{tool}-*-{version}.zip"))   # <abi> or <platform> in the middle
 
 
-def smoke_marker(tool: str) -> str:
-    return f"smoke-passed-{tool}-x86_64.txt"
-
-
-def missing_for(tool: str, found: list[Path], version: str, assets_dir: Path | None = None) -> list[str]:
+def missing_for(tool: str, found: list[Path], version: str) -> list[str]:
     if tool == "yt-dlp":
         return [] if found else [f"the {tool} zip (viddown-native-yt-dlp-{version}.zip)"]
     if tool == "newpipe":
         return [] if found else ["any NewPipe helper zip"]
     names = {p.name for p in found}
-    if tool in tools.JS_TOOLS:       # experimental: the x86_64 zip AND proof that it ran on the emulator
-        out = [] if f"viddown-native-{tool}-x86_64-{version}.zip" in names else [f"the x86_64 zip of {tool}"]
-        if assets_dir is not None and not (assets_dir / smoke_marker(tool)).is_file():
-            out.append(f"the {tool} x86_64 smoke test marker")
-        return out
     return [f"the {abi} zip of {tool}" for abi in tools.REQUIRED_ABIS
             if f"viddown-native-{tool}-{abi}-{version}.zip" not in names]
 
@@ -91,7 +76,7 @@ def asset_template(tool: str, version: str) -> str:
     return f"viddown-native-{tool}-{{abi}}-{version}.zip"
 
 
-def build_index(plan: dict, published: set[str], repo: str) -> dict:
+def build_index(plan: dict, published: set[str], repo: str, previous: dict | None = None) -> dict:
     out: dict = {}
     for tool, p in plan["tools"].items():
         exists = (not p["needed"]) or tool in published   # unchanged tools already have their release
@@ -102,18 +87,27 @@ def build_index(plan: dict, published: set[str], repo: str) -> dict:
                  "asset": asset_template(tool, p["version"])}
         if tools.TOOLS[tool]["abi"]:
             entry["abis_required"] = list(tools.REQUIRED_ABIS)
-            entry["abis_experimental"] = [a for a in tools.ALL_ABIS if a not in tools.REQUIRED_ABIS]
-        if tool in tools.EXPERIMENTAL_TOOLS:
-            entry["experimental"] = True
-        if tool in tools.JS_TOOLS:       # no ABI is required; which ones exist is listed in the release's SHA256SUMS.txt
-            entry["abis_required"] = []
-            entry["abis_experimental"] = list(tools.ALL_ABIS)
+            entry["abis_experimental"] = tools.experimental_abis(tool)
         if tool == "newpipe":
             entry["platforms"] = ["linux-x86_64", "windows-x86_64"]
         out[tool] = entry
+    # A tool that this run did not plan or could not publish keeps pointing at its last release.
+    for tool, entry in (previous or {}).get("tools", {}).items():
+        if tool in tools.TOOLS:
+            out.setdefault(tool, entry)
     return {"schema": 1, "repo": repo, "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "note": "Each tool is released on its own. Experimental ABIs may be missing from a release.",
             "tools": out}
+
+
+def previous_index(repo: str, tmp: Path) -> dict | None:
+    d = tmp / "previous-index"
+    p = gh("release", "download", INDEX_TAG, "--repo", repo, "--pattern", "components.json", "--dir", str(d),
+           "--clobber", check=False)
+    f = d / "components.json"
+    if p.returncode != 0 or not f.is_file():
+        return None
+    return json.loads(f.read_text())
 
 
 def main() -> int:
@@ -126,6 +120,7 @@ def main() -> int:
     ap.add_argument("--pr")
     ap.add_argument("--run-url")
     ap.add_argument("--tmp", default="")
+    ap.add_argument("--only", action="append", default=[], help="publish only these tools (repeatable)")
     a = ap.parse_args()
 
     raw = a.plan
@@ -136,7 +131,7 @@ def main() -> int:
     tmp = Path(a.tmp) if a.tmp else Path(tempfile.mkdtemp())
     tmp.mkdir(parents=True, exist_ok=True)
 
-    todo = {t: p for t, p in plan["tools"].items() if p["needed"]}
+    todo = {t: p for t, p in plan["tools"].items() if p["needed"] and (not a.only or t in a.only)}
     if not todo:
         print("Nothing to release: every tool already has a release made from the same inputs.")
         return 0
@@ -147,7 +142,7 @@ def main() -> int:
     skipped: list[str] = []
     for tool, p in todo.items():
         found[tool] = assets_of(tool, p["version"], assets_dir)
-        miss = missing_for(tool, found[tool], p["version"], assets_dir)
+        miss = missing_for(tool, found[tool], p["version"])
         if miss and tool in tools.EXPERIMENTAL_TOOLS:
             skipped.append(tool)
         elif miss:
@@ -176,10 +171,12 @@ def main() -> int:
         published.append(tool)
         print(f"- Released **{p['tag']}**: https://github.com/{a.repo}/releases/tag/{p['tag']}")
     for tool in skipped:
-        print(f"- `{todo[tool]['tag']}` was **not** released: {SKIP_TEXT[tool]}")
+        why = ("the NewPipe helper did not produce a passing native executable." if tool == "newpipe"
+               else "it has no verified build for every ABI (see the build jobs).")
+        print(f"- `{todo[tool]['tag']}` was **not** released: {why}")
 
     # 3. the index
-    index = build_index(plan, set(published), a.repo)
+    index = build_index(plan, set(published), a.repo, previous_index(a.repo, tmp))
     ipath = tmp / "components.json"
     ipath.write_text(json.dumps(index, indent=2) + "\n")
     if gh("release", "view", INDEX_TAG, "--repo", a.repo, check=False).returncode != 0:

@@ -1,0 +1,14 @@
+old mode 100644
+new mode 100755
+--- a/build/rust/gni_impl/run_bindgen.py
++++ b/build/rust/gni_impl/run_bindgen.py
+@@ -10,6 +10,9 @@ import os
+ import subprocess
+ import sys
+ 
++# Remove BINDGEN_EXTRA_CLANG_ARGS from env
++del os.environ["BINDGEN_EXTRA_CLANG_ARGS"]
++
+ # Set up path to be able to import action_helpers.
+ sys.path.append(
+     os.path.join(
