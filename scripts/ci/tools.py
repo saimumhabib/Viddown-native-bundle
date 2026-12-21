@@ -8,8 +8,6 @@ Every TOOL is released on its own, under a tag taken from ITS OWN version in nat
     cpython  -> cpython-v3.14.10       (CPython + OpenSSL + libffi + stdlib; one zip per ABI)
     ffmpeg   -> ffmpeg-v8.1.3          (FFmpeg + FFprobe; one zip per ABI)
     newpipe  -> newpipe-v0.27.1        (NewPipe helper, desktop; one zip per platform)
-    node     -> node-v24.24.0          (Node.js for Android; one zip per ABI; experimental)
-    deno     -> deno-v2.9.9            (Deno + V8 for Android; one zip per ABI; experimental)
 
 Nobody types a tag. The tag is always  <tool>-v<version>.
 
@@ -23,9 +21,8 @@ The content id is stored in the release notes as an HTML comment:  <!-- content-
 usage:
   tools.py tag <tool>                         base tag from the lock file
   tools.py plan [--only-new true|false] [--repo owner/name] [--existing FILE.json] [--summary-md FILE]
-        [--skip TOOL ...]  leave a tool out of the plan altogether (not looked up, built or released)
         prints the plan as JSON; with GITHUB_OUTPUT set it also writes step outputs
-        (plan, any_needed, and <tool>_needed / <tool>_tag / <tool>_ver for ytdlp, cpython, ffmpeg, newpipe, node, deno).
+        (plan, any_needed, and <tool>_needed / <tool>_tag / <tool>_ver for ytdlp, cpython, ffmpeg, newpipe).
         --only-new false: every tool is "needed" (a validation build, no release is looked up).
         --only-new true : a tool is needed only when its release does not exist yet (looked up with `gh`,
                           or in --existing, a JSON file {tag: content_id} used by the tests).
@@ -53,14 +50,10 @@ TOOLS: dict[str, dict] = {
     "cpython": {"tag_component": "cpython", "names": ("cpython", "openssl", "libffi"), "abi": True, "key": "cpython"},
     "ffmpeg": {"tag_component": "ffmpeg", "names": ("ffmpeg",), "abi": True, "key": "ffmpeg"},
     "newpipe": {"tag_component": "newpipe-extractor", "names": ("newpipe-extractor",), "abi": False, "key": "newpipe"},
-    "node": {"tag_component": "node", "names": ("node",), "abi": True, "key": "node"},
-    "deno": {"tag_component": "deno", "names": ("deno", "rusty-v8"), "abi": True, "key": "deno"},
 }
 ANDROID_TOOLS = ("yt-dlp", "cpython", "ffmpeg")           # the ones the x86_64 emulator smoke test covers
 REQUIRED_ABIS = ("arm64-v8a", "x86_64")                    # armeabi-v7a and x86 are experimental
 ALL_ABIS = ("arm64-v8a", "x86_64", "armeabi-v7a", "x86")
-EXPERIMENTAL_TOOLS = ("newpipe", "node", "deno")           # never required: a failure blocks nothing else
-RUNTIME_TOOLS = ("node", "deno")                           # only built for REQUIRED_ABIS
 CONTENT_ID_RX = re.compile(r"content-id:\s*([0-9a-f]{12})")
 
 
@@ -138,15 +131,9 @@ def file_lookup(path: str):
     return lambda tag: data.get(tag)
 
 
-def experimental_abis(tool: str) -> list[str]:
-    return [] if tool in RUNTIME_TOOLS else [a for a in ALL_ABIS if a not in REQUIRED_ABIS]
-
-
-def make_plan(lock: dict, only_new: bool, lookup=None, skip: tuple[str, ...] = ()) -> dict:
+def make_plan(lock: dict, only_new: bool, lookup=None) -> dict:
     tools = {}
     for tool in TOOLS:
-        if tool in skip:
-            continue
         cid = content_id(tool, lock)
         if only_new:
             tag, needed = resolve_tag(tool, lock, lookup)
@@ -162,13 +149,13 @@ def required_artifacts(plan: dict) -> list[str]:
     required ABIs, and (for the Android tools) the marker uploaded only after the emulator smoke test passed."""
     names: list[str] = []
     for tool, p in plan["tools"].items():
-        if not p["needed"] or tool in EXPERIMENTAL_TOOLS:
+        if not p["needed"] or tool == "newpipe":     # NewPipe is experimental: never required
             continue
         if TOOLS[tool]["abi"]:
             names += [f"viddown-native-{tool}-{abi}" for abi in REQUIRED_ABIS]
         else:
             names.append(f"viddown-native-{tool}")
-    if any(plan["tools"].get(t, {}).get("needed") for t in ANDROID_TOOLS):
+    if any(plan["tools"][t]["needed"] for t in ANDROID_TOOLS):
         names.append("smoke-passed-x86_64")
     return names
 
@@ -188,8 +175,6 @@ def write_outputs(plan: dict, path: str) -> None:
     with open(path, "a") as f:
         f.write("plan=" + json.dumps(plan, separators=(",", ":")) + "\n")
         f.write("any_needed=" + str(any(p["needed"] for p in plan["tools"].values())).lower() + "\n")
-        needed = [t for t in RUNTIME_TOOLS if plan["tools"].get(t, {}).get("needed")]
-        f.write("runtimes=" + json.dumps(needed, separators=(",", ":")) + "\n")     # the smoke test matrix
         for tool, p in plan["tools"].items():
             k = TOOLS[tool]["key"]
             f.write(f"{k}_needed={str(p['needed']).lower()}\n{k}_tag={p['tag']}\n{k}_ver={p['version']}\n")
@@ -207,7 +192,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--existing", help="JSON {tag: content_id}; replaces the gh lookup (tests)")
     p.add_argument("--lock", default=str(LOCK))
     p.add_argument("--summary-md")
-    p.add_argument("--skip", action="append", default=[], choices=sorted(TOOLS))
     sub.add_parser("required-artifacts")
     a = ap.parse_args(argv)
 
@@ -224,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
                     lookup = gh_lookup(a.repo)
                 else:
                     raise ToolsError("--only-new true needs --repo (or GITHUB_REPOSITORY) or --existing")
-            plan = make_plan(load_lock(Path(a.lock)), only_new, lookup, tuple(a.skip))
+            plan = make_plan(load_lock(Path(a.lock)), only_new, lookup)
             print(json.dumps(plan, indent=2))
             if os.environ.get("GITHUB_OUTPUT"):
                 write_outputs(plan, os.environ["GITHUB_OUTPUT"])

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Package ONE TOOL (not the whole bundle) into a versioned zip with provenance.
 
-usage: package.py <yt-dlp|cpython|ffmpeg|node|deno> [<abi>] --version-tag VERSION
+usage: package.py <yt-dlp|cpython|ffmpeg> [<abi>] --version-tag VERSION
                   [--dist dist] [--sources build/sources] [--build build]
 
 Each tool is released on its own (tag = <tool>-v<version>, see scripts/ci/tools.py), so each gets its own zip:
@@ -10,8 +10,6 @@ Each tool is released on its own (tag = <tool>-v<version>, see scripts/ci/tools.
   viddown-native-yt-dlp-VERSION.zip            no ABI; yt-dlp + its pure-Python dependencies
   viddown-native-cpython-ABI-VERSION.zip       CPython + OpenSSL + libffi + the stdlib for that ABI
   viddown-native-ffmpeg-ABI-VERSION.zip        FFmpeg + FFprobe for that ABI
-  viddown-native-node-ABI-VERSION.zip          Node.js for that ABI (from dist/node/ABI)
-  viddown-native-deno-ABI-VERSION.zip          Deno for that ABI (from dist/deno/ABI)
 
 Layout of every zip (consumed by the VidDown app repo; the three Android zips extract into one tree):
   jniLibs/<abi>/*.so            executables + shared libs (extractNativeLibs=true in the app)   [cpython, ffmpeg]
@@ -58,8 +56,6 @@ def collect(tool: str, abi: str | None, dist: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     if tool == "yt-dlp":
         roots = [dist / "shared"]
-    elif tool in tools.RUNTIME_TOOLS:
-        roots = [dist / tool / abi]      # their own tree, so they never end up in the cpython zip
     else:
         roots = [dist / abi]
     for part in roots:
@@ -84,7 +80,7 @@ def collect(tool: str, abi: str | None, dist: Path) -> dict[str, bytes]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("tool", choices=["yt-dlp", "cpython", "ffmpeg", "node", "deno"])
+    ap.add_argument("tool", choices=["yt-dlp", "cpython", "ffmpeg"])
     ap.add_argument("abi", nargs="?")
     ap.add_argument("--dist", default=str(ROOT / "dist"))
     ap.add_argument("--sources", default=str(ROOT / "build" / "sources"))
@@ -122,9 +118,7 @@ def main() -> int:
     files["LICENSE"] = (ROOT / "LICENSE").read_bytes() if (ROOT / "LICENSE").exists() else b""
 
     ndk = None
-    if "metadata/ndk-version.txt" in files:          # builds that choose their own NDK record it
-        ndk = files["metadata/ndk-version.txt"].decode().strip()
-    elif a.abi:
+    if a.abi:
         for env_sh in (Path(a.build) / "work" / a.abi / "cpython" / "Android" / "android-env.sh",
                        Path(a.build) / "work" / a.abi / "cpython-env" / "Android" / "android-env.sh"):
             if env_sh.exists():

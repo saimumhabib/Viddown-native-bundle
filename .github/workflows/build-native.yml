@@ -2,7 +2,6 @@ name: build-native
 # Every tool of the bundle is built and released ON ITS OWN, under a tag that is the tool's own version
 # from native/sources.lock.toml (nobody types a tag):
 #     yt-dlp-v<version>   cpython-v<version>   ffmpeg-v<version>   newpipe-v<version>
-#     node-v<version>     deno-v<version>      (JavaScript runtimes: experimental, released separately)
 # A tool is built and released only when no release exists yet for that version made from the same inputs
 # (scripts/ci/tools.py). If the same version needs a second release (e.g. OpenSSL changed, CPython did not),
 # the tag gets .2, .3 ... Pull requests build everything but never release.
@@ -14,10 +13,6 @@ on:
         default: ""
       release:
         description: "Release every tool whose version has no release yet (tag = <tool>-v<version>). Off = build only."
-        type: boolean
-        default: true
-      runtimes:
-        description: "Also build Node.js and Deno (hours; Deno compiles V8)"
         type: boolean
         default: true
   # Called by update-sources.yml to build a proposed update before it may be merged. Only the tools
@@ -33,9 +28,6 @@ on:
       only_new:
         type: boolean
         default: false
-      runtimes:
-        type: boolean
-        default: false      # also pull requests: they never build Node/Deno
     outputs:
       plan:
         description: "JSON plan: per tool its tag, version and whether it needed a build/release"
@@ -77,11 +69,6 @@ jobs:
       newpipe_needed: ${{ steps.plan.outputs.newpipe_needed }}
       newpipe_tag: ${{ steps.plan.outputs.newpipe_tag }}
       newpipe_ver: ${{ steps.plan.outputs.newpipe_ver }}
-      node_needed: ${{ steps.plan.outputs.node_needed }}
-      node_ver: ${{ steps.plan.outputs.node_ver }}
-      deno_needed: ${{ steps.plan.outputs.deno_needed }}
-      deno_ver: ${{ steps.plan.outputs.deno_ver }}
-      runtimes: ${{ steps.plan.outputs.runtimes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,11 +81,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ONLY_NEW: ${{ (inputs.release || inputs.only_new) && 'true' || 'false' }}
-          RUNTIMES: ${{ inputs.runtimes && 'true' || 'false' }}
-        run: |
-          skip=()
-          [ "$RUNTIMES" = "true" ] || skip=(--skip node --skip deno)
-          python3 scripts/ci/tools.py plan --repo "$GITHUB_REPOSITORY" --only-new "$ONLY_NEW" --summary-md "$GITHUB_STEP_SUMMARY" "${skip[@]}"
+        run: python3 scripts/ci/tools.py plan --repo "$GITHUB_REPOSITORY" --only-new "$ONLY_NEW" --summary-md "$GITHUB_STEP_SUMMARY"
 
   ytdlp:
     name: yt-dlp ${{ needs.plan.outputs.ytdlp_ver }} + pure-Python dependencies
@@ -124,7 +107,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: viddown-native-yt-dlp
-          overwrite: true
           path: dist/release/*
           if-no-files-found: error
 
@@ -169,7 +151,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: viddown-native-cpython-${{ matrix.abi }}
-          overwrite: true
           path: dist/release/*
           if-no-files-found: error
       - name: Keep build logs when something failed
@@ -220,7 +201,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: viddown-native-ffmpeg-${{ matrix.abi }}
-          overwrite: true
           path: dist/release/*
           if-no-files-found: error
       - name: Keep build logs when something failed
@@ -309,7 +289,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-passed-x86_64
-          overwrite: true
           path: smoke-passed-x86_64.txt
           if-no-files-found: error
 
@@ -375,7 +354,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: viddown-native-newpipe-${{ matrix.platform }}
-          overwrite: true
           path: dist/release/*
           if-no-files-found: error
       - name: Keep build files when something failed
@@ -388,279 +366,6 @@ jobs:
             build/newpipe/${{ matrix.platform }}/agent-config/
             build/newpipe/${{ matrix.platform }}/extractor-src/extractor/build/reports/
           if-no-files-found: ignore
-
-  # ------------------------------------------------------------------ JavaScript runtimes (experimental)
-  # Android is not an official target of either. A failure here never blocks the other tools: they are
-  # released by the `release` job, which does not wait for these.
-  node:
-    name: node ${{ needs.plan.outputs.node_ver }} (${{ matrix.abi }})
-    needs: plan
-    if: needs.plan.outputs.node_needed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [arm64-v8a, x86_64]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Free disk space and add swap (V8 and Deno's full LTO are large)
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
-          sudo fallocate -l 12G /mnt/viddown-swap
-          sudo chmod 600 /mnt/viddown-swap
-          sudo mkswap /mnt/viddown-swap
-          sudo swapon /mnt/viddown-swap
-          df -h / /mnt; free -h
-      - name: Build prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential ninja-build zip unzip patch xz-utils
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .cache/sources
-            .cache/toolchains
-          key: sources-js-${{ hashFiles('native/sources.lock.toml') }}
-          restore-keys: sources-js-
-      - name: Node.js from source
-        run: bash scripts/build/build_node.sh ${{ matrix.abi }}
-      - name: Package (viddown-native-node-<abi>-<version>.zip)
-        run: python3 scripts/package.py node ${{ matrix.abi }} --version-tag "${{ needs.plan.outputs.node_ver }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: viddown-native-node-${{ matrix.abi }}
-          path: dist/release/*
-          if-no-files-found: error
-
-  deno-v8:
-    name: V8 for deno ${{ needs.plan.outputs.deno_ver }} (${{ matrix.abi }})
-    needs: plan
-    if: needs.plan.outputs.deno_needed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [arm64-v8a, x86_64]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - id: v8
-        run: echo "version=$(python3 scripts/manifest_get.py version rusty-v8)" >> "$GITHUB_OUTPUT"
-      - name: V8 built earlier from the same version, patches and scripts
-        id: built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: dist/deno-v8
-          key: deno-v8-${{ matrix.abi }}-${{ steps.v8.outputs.version }}-${{ hashFiles('patches/rusty-v8/**', 'scripts/build/build_deno_v8.sh', 'scripts/build/deno_common.sh') }}
-      - name: Free disk space
-        if: steps.built.outputs.cache-hit != 'true'
-        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
-      - name: Build prerequisites
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential ninja-build zip unzip patch xz-utils pkg-config libglib2.0-dev
-      - name: libclang 21 (V8's bindings need it)
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/llvm-snapshot.gpg
-          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libclang-21-dev clang-21
-          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
-      - name: V8 from source
-        if: steps.built.outputs.cache-hit != 'true'
-        run: bash scripts/build/build_deno_v8.sh ${{ matrix.abi }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: deno-v8-${{ matrix.abi }}
-          path: dist/deno-v8/${{ matrix.abi }}
-          if-no-files-found: error
-          overwrite: true
-
-  deno:
-    name: deno ${{ needs.plan.outputs.deno_ver }} (${{ matrix.abi }})
-    needs: [plan, deno-v8]
-    if: needs.plan.outputs.deno_needed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [arm64-v8a, x86_64]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: deno-v8-${{ matrix.abi }}
-          path: v8-in
-      - name: Free disk space and add swap (V8 and Deno's full LTO are large)
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
-          sudo fallocate -l 12G /mnt/viddown-swap
-          sudo chmod 600 /mnt/viddown-swap
-          sudo mkswap /mnt/viddown-swap
-          sudo swapon /mnt/viddown-swap
-          df -h / /mnt; free -h
-      - name: Build prerequisites (qemu + debugfs/simg2img to run the snapshot generator on bionic)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build zip unzip patch xz-utils \
-            pkg-config autoconf automake libtool protobuf-compiler qemu-user-static e2fsprogs android-sdk-libsparse-utils
-      - name: libclang 21 (V8's bindings need it)
-        run: |
-          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/llvm-snapshot.gpg
-          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm-21.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libclang-21-dev clang-21
-          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .cache/sources
-            .cache/toolchains
-          key: sources-js-${{ hashFiles('native/sources.lock.toml') }}
-          restore-keys: sources-js-
-      - name: Deno from source
-        run: bash scripts/build/build_deno.sh ${{ matrix.abi }} v8-in
-      - name: Package (viddown-native-deno-<abi>-<version>.zip)
-        run: python3 scripts/package.py deno ${{ matrix.abi }} --version-tag "${{ needs.plan.outputs.deno_ver }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: viddown-native-deno-${{ matrix.abi }}
-          path: dist/release/*
-          if-no-files-found: error
-
-  runtime-smoke:
-    name: emulator smoke test (${{ matrix.runtime }}, x86_64)
-    needs: [plan, ytdlp, cpython, node, deno]
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.runtimes != '[]' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        runtime: ${{ fromJSON(needs.plan.outputs.runtimes || '[]') }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: viddown-native-${{ matrix.runtime }}-x86_64
-          path: smoke-in
-      - name: yt-dlp, just built
-        if: needs.plan.outputs.ytdlp_needed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: viddown-native-yt-dlp
-          path: smoke-in
-      - name: yt-dlp, unchanged (from its existing release)
-        if: needs.plan.outputs.ytdlp_needed != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "${{ needs.plan.outputs.ytdlp_tag }}" --repo "$GITHUB_REPOSITORY" --pattern "viddown-native-yt-dlp-*.zip" --dir smoke-in
-      - name: cpython, just built
-        if: needs.plan.outputs.cpython_needed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: viddown-native-cpython-x86_64
-          path: smoke-in
-      - name: cpython, unchanged (from its existing release)
-        if: needs.plan.outputs.cpython_needed != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "${{ needs.plan.outputs.cpython_tag }}" --repo "$GITHUB_REPOSITORY" --pattern "viddown-native-cpython-x86_64-*.zip" --dir smoke-in
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Smoke test on emulator, API 24
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 24
-          arch: x86_64
-          script: bash scripts/smoke/runtime_smoke.sh ${{ matrix.runtime }} x86_64 smoke-in
-      - name: Smoke test on emulator, API 34
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 34
-          arch: x86_64
-          script: bash scripts/smoke/runtime_smoke.sh ${{ matrix.runtime }} x86_64 smoke-in
-      - name: Marker - passed
-        run: echo "x86_64 emulator smoke test passed (API 24 and 34)" > smoke-passed-${{ matrix.runtime }}.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: smoke-passed-${{ matrix.runtime }}
-          path: smoke-passed-${{ matrix.runtime }}.txt
-          if-no-files-found: error
-          overwrite: true
-
-  release-runtimes:
-    name: GitHub releases for node / deno
-    needs: [plan, release, node, deno, runtime-smoke]     # after `release`: both write the index
-    if: >-
-      ${{ always() && inputs.release && needs.plan.result == 'success' && needs.plan.outputs.runtimes != '[]'
-      && !contains(needs.*.result, 'cancelled') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: viddown-native-{node,deno}-*
-          path: release-assets
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: smoke-passed-{node,deno}
-          path: markers
-          merge-multiple: true
-      - name: Release what was built for both ABIs AND passed its smoke test
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PLAN_JSON: ${{ needs.plan.outputs.plan }}
-        run: |
-          set -o pipefail
-          mkdir -p release-assets
-          for rt in node deno; do
-            [ -f "markers/smoke-passed-$rt.txt" ] || rm -f "release-assets/viddown-native-$rt-"*
-          done
-          python3 scripts/ci/publish_releases.py --plan "$PLAN_JSON" --assets release-assets \
-            --lock native/sources.lock.toml --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" \
-            --only node --only deno \
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
 
   release:
     name: GitHub releases (one per tool, tag = <tool>-v<version>)
@@ -693,5 +398,4 @@ jobs:
           set -o pipefail   # a refused or failed release must fail this step, not hide behind tee
           python3 scripts/ci/publish_releases.py --plan "$PLAN_JSON" --assets release-assets \
             --lock native/sources.lock.toml --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" \
-            --only yt-dlp --only cpython --only ffmpeg --only newpipe \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"

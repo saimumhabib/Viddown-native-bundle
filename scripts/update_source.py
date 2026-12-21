@@ -185,21 +185,6 @@ def follow_cpython_deps(ctx: Ctx, entry: dict | None) -> dict[str, str]:
     return {m.group(1): m.group(2) for m in re.finditer(r'"([a-z0-9]+)-(\d[\d.]*)-\d+"', block)}
 
 
-def follow_deno_cargo_lock(ctx: Ctx, entry: dict | None) -> dict[str, str]:
-    """The V8 crate version Deno itself was locked against (the ROOT Cargo.lock of its source archive)."""
-    arch = ensure_archive(ctx, "deno", entry)
-    with tarfile.open(arch) as t:
-        for m in t:
-            parts = Path(m.name).parts
-            if m.isfile() and len(parts) == 2 and parts[1] == "Cargo.lock":
-                data = tomllib.loads(t.extractfile(m).read().decode())
-                found = sorted({p["version"] for p in data["package"] if p["name"] == "v8"}, key=vkey)
-                if len(found) != 1:
-                    raise UpdateError(f"deno's Cargo.lock names {len(found)} versions of the v8 crate: {found}")
-                return {"rusty-v8": found[0]}
-    raise UpdateError(f"no root Cargo.lock in {arch.name}")
-
-
 # ------------------------------------------------------------------ pinning
 
 def checksum_from(text: str, filename: str) -> str | None:
@@ -385,8 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         wanted = set(a.component) or set(templates)
         for n in list(wanted):  # a follower needs the archive it follows
             f = templates.get(n, {}).get("follow")
-            wanted |= {"yt-dlp-pin": {"yt-dlp", "cpython"}, "cpython-android-deps": {"cpython"},
-                       "deno-cargo-lock": {"deno"}}.get(f, set())
+            wanted |= {"yt-dlp-pin": {"yt-dlp", "cpython"}, "cpython-android-deps": {"cpython"}}.get(f, set())
         if a.version and len(a.component) != 1:
             log("ERROR: --version needs exactly one --component")
             return 1
@@ -403,12 +387,8 @@ def main(argv: list[str] | None = None) -> int:
                 elif follow:
                     if follow not in followed:
                         cpv = new.get("cpython", {}).get("version", "3.14.0")
-                        if follow == "yt-dlp-pin":
-                            followed[follow] = follow_ytdlp_pin(ctx, cpv, new.get("yt-dlp"))
-                        elif follow == "deno-cargo-lock":
-                            followed[follow] = follow_deno_cargo_lock(ctx, new.get("deno"))
-                        else:
-                            followed[follow] = follow_cpython_deps(ctx, new.get("cpython"))
+                        followed[follow] = (follow_ytdlp_pin(ctx, cpv, new.get("yt-dlp")) if follow == "yt-dlp-pin"
+                                            else follow_cpython_deps(ctx, new.get("cpython")))
                     key = norm(t.get("pypi", name))
                     version = followed[follow].get(key)
                     if not version:

@@ -26,9 +26,6 @@ class Package(unittest.TestCase):
         for rel in ("assets/ytdlp-site-packages.zip", "metadata/python-packages.json"):
             (cls.dist / "shared" / rel).parent.mkdir(parents=True, exist_ok=True)
             (cls.dist / "shared" / rel).write_bytes(rel.encode())
-        for rel in ("jniLibs/x86_64/libdeno.so", "metadata/ndk-version.txt"):
-            (cls.dist / "deno" / "x86_64" / rel).parent.mkdir(parents=True, exist_ok=True)
-            (cls.dist / "deno" / "x86_64" / rel).write_text("28.2.13676358\n")
         cls.d = d
 
     @classmethod
@@ -65,13 +62,6 @@ class Package(unittest.TestCase):
         self.assertIn("jniLibs/x86_64/libffprobe.so", n)
         self.assertNotIn("jniLibs/x86_64/libviddown_python.so", n)
         self.assertFalse([x for x in n if x.startswith("assets/")])
-
-    def test_runtime_zip_comes_from_its_own_tree(self):
-        self.assertEqual(self.package("deno", "x86_64", "--version-tag", "2.9.9").returncode, 0)
-        name = "viddown-native-deno-x86_64-2.9.9.zip"
-        self.assertEqual({n for n in self.names(name) if n.startswith("jniLibs/")}, {"jniLibs/x86_64/libdeno.so"})
-        with zipfile.ZipFile(self.dist / "release" / name) as z:
-            self.assertEqual(json.loads(z.read("BUILD_INFO.json"))["android_ndk"], "28.2.13676358")
 
     def test_build_info_names_the_tool_and_its_release_tag(self):
         self.package("ffmpeg", "x86_64", "--version-tag", "8.1.3")

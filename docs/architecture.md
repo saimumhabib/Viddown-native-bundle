@@ -39,9 +39,10 @@ Extracting the stdlib zip anywhere else makes Python abort with "Failed to impor
 
 ## Known limitations and open decisions
 
-1. **JavaScript runtime.** yt-dlp needs one for YouTube's challenges. Node.js and Deno are built as separate,
-   experimental tools (README). **Still missing:** the yt-dlp zip does not contain the generated EJS solver
-   files (`lib.min.js`, `core.min.js`), so challenges cannot be solved yet.
+1. **JavaScript runtime.** Current yt-dlp lists `yt-dlp-ejs` and needs an external JS runtime (deno /
+   node / bun / quickjs) for some extractors (notably YouTube). The pure-Python solver package is
+   bundled, the runtime is **not**. Candidate: build QuickJS(-ng) from source as one more component.
+   Decision needed in Phase 7; until then some sites will report a clear "JS runtime missing" error.
 2. **Native Python deps deferred:** `brotli` and `pycryptodomex` need compilation. yt-dlp works
    without them (pure-Python AES fallback, no brotli encoding), just slower for encrypted HLS.
 3. **Missing stdlib modules:** `bz2`, `lzma`, `_zstd`, `sqlite3` (their C libraries are not built).

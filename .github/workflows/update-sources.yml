@@ -11,7 +11,7 @@ name: update-sources
 #               manual runs   : the "auto_release" input
 # Variables live in Settings > Secrets and variables > Actions > Variables.
 #
-# Releases are PER TOOL (yt-dlp-v<version>, cpython-v<version>, ffmpeg-v<version>, newpipe-v<version>, node-v<version>, deno-v<version>; the tag is
+# Releases are PER TOOL (yt-dlp-v<version>, cpython-v<version>, ffmpeg-v<version>, newpipe-v<version>; the tag is
 # the tool's own version from the lock file). Only the tools whose version is new in the PR are built and released;
 # see scripts/ci/tools.py. Nothing here asks for a tag.
 on:
@@ -172,17 +172,3 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           ASSETS_DIR: release-assets
         run: scripts/ci/release_update.sh
-
-  # Node.js and Deno take hours (Deno compiles V8), so the update PR is not held up by them: they are built,
-  # smoke-tested and released here, after the merge. Only versions without a release are built.
-  runtimes:
-    name: build and release new node / deno versions
-    needs: [propose, gate, release]
-    if: ${{ always() && needs.gate.outputs.merged == 'true' && needs.gate.outputs.release == 'true' && needs.gate.outputs.merge_sha != '' }}
-    permissions:
-      contents: write
-    uses: ./.github/workflows/build-native.yml
-    with:
-      ref: ${{ needs.gate.outputs.merge_sha }}
-      release: true
-      runtimes: true

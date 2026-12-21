@@ -2,8 +2,7 @@
 
 Builds, **from source** and per Android ABI, the native/Python runtime used by the VidDown app's
 yt-dlp engine: CPython, OpenSSL, libffi, FFmpeg/FFprobe, and yt-dlp with its pure-Python
-dependencies. For yt-dlp's YouTube challenges it also builds two JavaScript runtimes, **Node.js** and **Deno**
-(experimental, see below). It also builds the desktop **NewPipe helper**: NewPipe Extractor compiled with GraalVM
+dependencies. It also builds the desktop **NewPipe helper**: NewPipe Extractor compiled with GraalVM
 native-image into one Windows and one Linux executable that needs no Java. No prebuilt wrappers, no third-party binaries (`youtubedl-android`, `ffmpeg-kit`, etc.
 are not used). Every upstream source is pinned and hash-verified and fetched through an ordered
 list of official sources with automatic fallback ([docs/sources.md](docs/sources.md)).
@@ -27,7 +26,6 @@ The VidDown app repo consumes the zips this repo publishes.
 | NewPipe helper sources (`newpipe/helper`) | **compiled against the real v0.27.1 sources** and the self-test **run on a JVM** here. Caveat: the sandbox had only Ubuntu's older jsoup / Rhino / protobuf, and Rhino needed a one-line shim, so this shows the helper's own logic and the extractor API match, not the real dependency set |
 | `build_newpipe.py` (pure functions), `package_newpipe.py`, `newpipe_smoke.py` | **run**: 11 unit tests, including packaging and the smoke script against a fake helper |
 | NewPipe: Gradle build of the extractor, GraalVM **native-image** (Linux + Windows), the self-test inside the native executable | **written, NOT yet run.** The sandbox cannot reach Maven or GraalVM. Reflection / resource metadata for native-image is a first guess; the first CI run decides |
-| Node.js / Deno for Android | **written, NOT yet run.** Checked without an NDK: all patches apply to the pinned sources; Node `configure` and its build graph succeed with a host compiler; cargo resolves the patched Deno workspace; the smoke script passes with host Node 24.24.0 / Deno 2.9.9 behind a fake `adb`. The first CI run decides |
 | ABIs verified | **none yet.** This table will list only ABIs that passed the smoke test |
 
 ## Layout
@@ -36,7 +34,7 @@ The VidDown app repo consumes the zips this repo publishes.
 native/source-templates.toml   where each component may come from (ordered) + how to find new versions
 native/sources.lock.toml       generated pins (versions, URLs, sha256, tag commits)
 native/launcher/               tiny C launcher that runs the interpreter as a process
-patches/                       vendored OpenSSL/libffi/Node/Deno/V8 patches (provenance in patches/README.md)
+patches/                       vendored OpenSSL/libffi patches (MIT, provenance in patches/README.md)
 scripts/fetch_source.py        fetch + verify + fallback + health check
 scripts/update_source.py       propose version/hash updates
 scripts/check_lock_update.py   safety policy a machine-made lock change must satisfy
@@ -45,8 +43,7 @@ scripts/ci/tools.py            the tools, their tags (<tool>-v<version>) and whi
 scripts/ci/publish_releases.py one GitHub Release per tool + the rolling `index` release (components.json)
 scripts/ci/release_update.sh   releases for a merged update PR (tree-equality check, then publish_releases.py)
 scripts/ci/release_notes.py    per-tool release notes that state only what was verified
-scripts/build/                 build_python.sh, build_ffmpeg.sh, build_python_packages.sh,
-                               build_node.sh, build_deno_v8.sh + build_deno.sh
+scripts/build/                 build_python.sh, build_ffmpeg.sh, build_python_packages.sh
 scripts/package.py             ONE zip per tool: BUILD_INFO.json + THIRD_PARTY_NOTICES.md + licences + SHA256SUMS
 scripts/build/build_newpipe.py NewPipe helper: pinned extractor -> Gradle -> helper -> native-image (Windows/Linux)
 scripts/package_newpipe.py     zip of the native NewPipe helper with the same provenance files
@@ -101,38 +98,6 @@ Rules (`scripts/ci/tools.py`):
   pattern (`base_url` + `asset`, with `{abi}`/`{platform}` placeholders). An app needs one small download to learn
   what to fetch: `https://github.com/<owner>/<repo>/releases/download/index/components.json`.
 
-## Node.js and Deno (experimental)
-
-| release tag | zips (arm64-v8a, x86_64 only) | contains |
-|---|---|---|
-| `node-v<version>` | `viddown-native-node-<abi>-<version>.zip` | `jniLibs/<abi>/libnode.so` (Node 24 LTS, small-icu, no npm) |
-| `deno-v<version>` | `viddown-native-deno-<abi>-<version>.zip` | `jniLibs/<abi>/libdeno.so` (with its own V8, built from source) |
-
-The app points yt-dlp at one of them:
-
-```sh
-python -m yt_dlp --no-js-runtimes --js-runtimes deno:<nativeLibraryDir>/libdeno.so ...
-python -m yt_dlp --no-js-runtimes --js-runtimes node:<nativeLibraryDir>/libnode.so ...
-```
-
-Set `LD_LIBRARY_PATH=<nativeLibraryDir>`, `TMPDIR` and (Deno) `DENO_DIR` to writable app directories.
-
-**Known bug that blocks YouTube:** the yt-dlp zip is assembled from the `yt-dlp-ejs` sdist, which holds only
-TypeScript. The generated `lib.min.js` / `core.min.js` are missing, so yt-dlp cannot solve challenges with any
-runtime until `assemble_python_packages.py` builds them. The smoke test warns about this.
-
-- Neither project officially supports Android. A version bump can break a patch; the build then fails loudly.
-- Neither blocks anything else. The `release` job does not wait for them; `release-runtimes` publishes a runtime
-  only if **both** ABIs built **and** its x86_64 smoke test passed. arm64 is never run in CI.
-- Build time is hours. Deno compiles V8 first (cached per V8 version). Whether both fit the 6-hour job limit and
-  the runner's memory is **not yet known**.
-- Built in CI on: manual `build-native` runs (box `runtimes`, on by default) and after an automatic update merge.
-  Pull requests do not build them.
-- Build tools downloaded by those builds (never shipped): the clang V8 pins, gn/ninja, Debian sysroots, Android
-  emulator system image (for Deno's snapshot), and Chromium's `android_platform` / `catapult` helper scripts, which
-  V8's build clones **unpinned**.
-- The zips carry the Node / Deno / V8 licences, but not the licences of every Rust crate inside Deno.
-
 ## Output (NewPipe helper, desktop)
 
 `viddown-native-newpipe-<linux-x86_64|windows-x86_64>-<version>.zip` (release `newpipe-v<version>`) containing `bin/newpipe/viddown-newpipe[.exe]`,
@@ -174,7 +139,7 @@ Switches (default is SAFE = never merge by itself):
 | manual "Run workflow" | the `auto_merge` box is ticked |
 
 5. **Automatic release.** After an automatic merge, the `release` job publishes one GitHub Release **per tool whose
-   version is new** in that PR (`yt-dlp-v...`, `cpython-v...`, `ffmpeg-v...`, `newpipe-v...`; Node and Deno are handled by a separate `runtimes` job), from the files that were
+   version is new** in that PR (`yt-dlp-v...`, `cpython-v...`, `ffmpeg-v...`, `newpipe-v...`), from the files that were
    **already built and smoke-tested** for that PR, each with `SHA256SUMS.txt` and honest notes (only x86_64 is stated as
    executed in CI; other ABIs as "built, not run-tested"), and refreshes `index`. The gate only requires the artifacts of
    the tools that changed. It releases only if the merged code's git tree is identical to the tree that was built; if
@@ -195,7 +160,7 @@ gate says so in a comment.
 
 ## Known limitations
 
-See [docs/architecture.md](docs/architecture.md): the yt-dlp zip lacks the EJS solver files, `brotli` and
+See [docs/architecture.md](docs/architecture.md): no JavaScript runtime bundled yet, `brotli` and
 `pycryptodomex` deferred, some stdlib modules absent, FFmpeg is remux-only, unverified ABIs.
 
 ## Licence

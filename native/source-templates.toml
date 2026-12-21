@@ -71,45 +71,6 @@ sources = [
   { name = "github-git", type = "git", url = "https://github.com/TeamNewPipe/NewPipeExtractor", ref = "{tag}" },
 ]
 
-# ------------------------------------------------------------------ JavaScript runtimes for yt-dlp's EJS
-# Experimental tools: a failed build never blocks the release of the other tools (scripts/ci/tools.py).
-[components.node]
-kind = "js-runtime"
-license = "MIT"
-track = { kind = "git-tags", repo = "https://github.com/nodejs/node", pattern = '^v(24\.\d+\.\d+)$' }
-tag = "v{version}"
-commit_repo = "https://github.com/nodejs/node"
-sources = [
-  { name = "nodejs-org", type = "tarball", url = "https://nodejs.org/dist/v{version}/node-v{version}.tar.xz", pin = ["sha256"], verify_with = { url = "https://nodejs.org/dist/v{version}/SHASUMS256.txt", file = "node-v{version}.tar.xz" } },
-  { name = "github-tag", type = "tarball", url = "https://github.com/nodejs/node/archive/refs/tags/{tag}.tar.gz", pin = ["sha256_uncompressed"] },
-  { name = "github-git", type = "git", url = "https://github.com/nodejs/node", ref = "{tag}" },
-]
-
-[components.deno]
-kind = "js-runtime"
-license = "MIT"
-track = { kind = "git-tags", repo = "https://github.com/denoland/deno", pattern = '^v(2\.\d+\.\d+)$' }
-tag = "v{version}"
-commit_repo = "https://github.com/denoland/deno"
-sources = [
-  { name = "github-release-asset", type = "tarball", url = "https://github.com/denoland/deno/releases/download/{tag}/deno_src.tar.gz", pin = ["sha256"] },
-  { name = "github-tag", type = "tarball", url = "https://github.com/denoland/deno/archive/refs/tags/{tag}.tar.gz", pin = ["sha256_uncompressed"] },
-  { name = "github-git", type = "git", url = "https://github.com/denoland/deno", ref = "{tag}" },
-]
-
-# V8 + its Rust bindings. The crates.io package carries the V8 sources; the version is whatever Deno's
-# own Cargo.lock names, so this entry must stay AFTER deno.
-[components.rusty-v8]
-kind = "js-engine"
-license = "MIT AND BSD-3-Clause"
-follow = "deno-cargo-lock"
-tag = "v{version}"
-commit_repo = "https://github.com/denoland/rusty_v8"
-sources = [
-  { name = "crates-io-static", type = "tarball", url = "https://static.crates.io/crates/v8/v8-{version}.crate", pin = ["sha256"] },
-  { name = "crates-io-api", type = "tarball", url = "https://crates.io/api/v1/crates/v8/{version}/download", pin = ["sha256"] },
-]
-
 # ------------------------------------------------------------------ C libraries CPython needs
 # CPython's own Android/android.py downloads PREBUILT binaries of these from a third party.
 # VidDown builds them from source instead (see scripts/build/build_deps.sh).
