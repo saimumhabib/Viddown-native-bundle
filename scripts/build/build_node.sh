@@ -59,13 +59,22 @@ sed 's/^/    | /' android-configure >&2
 ./configure --help > "$W/configure-help.txt" 2>&1 || die "./configure --help failed"
 wanted=("--with-intl=${NODE_INTL:-none}" --without-inspector --without-npm --without-corepack --without-report \
         --without-amaro --without-sqlite --disable-single-executable-application)
-mapfile -t extra < <(python3 "$JSRT" filter-flags "$W/configure-help.txt" "${wanted[@]}")
+mapfile -t extra < <(python3 "$JSRT" filter-flags "$W/configure-help.txt" -- "${wanted[@]}")
 export NODE_EXTRA_CONFIGURE_FLAGS="${extra[*]}"
 say "extra configure flags: $NODE_EXTRA_CONFIGURE_FLAGS"
 python3 "$JSRT" install-configure-shim "$W" || die "cannot put the configure shim in place (see above)"   # after --help: that needed the real script
 
 # 16 KB-page-size aligned segments (Android 15+ devices, Google Play); the linker reads LDFLAGS when make links.
 export LDFLAGS="-Wl,-z,max-page-size=16384"
+
+# Host tools (torque, mksnapshot, ...) run on the build machine, so they need the host compiler. Without CC_host/CXX_host
+# Node falls back to CC/CXX, which android-configure points at the NDK clang (at API 24 that fails on backtrace()).
+# This must be set BEFORE configure: it also reads host_arch from CC_host. 32-bit targets need 32-bit host tools.
+case "$ABI" in
+  armeabi-v7a|x86) export CC_host="gcc -m32" CXX_host="g++ -m32" ;;
+  *)               export CC_host="gcc" CXX_host="g++" ;;
+esac
+say "host compiler: $CC_host / $CXX_host"
 
 # ---------------------------------------------------------------- 3. configure + build
 chmod +x android-configure
