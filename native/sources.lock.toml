@@ -9,51 +9,51 @@ schema = 1
 
 [components.cpython]
 kind = "native-runtime"
-version = "3.14.10"
+version = "3.14.11"
 license = "PSF-2.0"
-commit = "b703b2c5e704341d61e367b9b940b77ed11dded0"
+commit = "28de0e370c679378fe11ef1de8aecc6df1329e99"
 
 [[components.cpython.sources]]
 name = "python-org"
 type = "tarball"
-url = "https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz"
-sha256 = "de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032"
+url = "https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tar.xz"
+sha256 = "700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335"
 
 [[components.cpython.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/python/cpython/archive/refs/tags/v3.14.10.tar.gz"
-sha256_uncompressed = "24640123f514572c897136ee60be30262442a4b8a367418e729d810aac8d0da7"
+url = "https://github.com/python/cpython/archive/refs/tags/v3.14.11.tar.gz"
+sha256_uncompressed = "c18692e6cbf5dd249e62f8c92bfb69cbac198b8e137e912b467ca8594c1dbc0e"
 
 [[components.cpython.sources]]
 name = "github-git"
 type = "git"
 url = "https://github.com/python/cpython"
-ref = "v3.14.10"
+ref = "v3.14.11"
 
 [components.yt-dlp]
 kind = "python-source"
-version = "2026.12.06"
+version = "2026.12.12"
 license = "Unlicense"
-commit = "8e2116f51251506f0f041f089695a375b528ed4b"
+commit = "86991dfea6bcfd83eb25c29579026f60460aed13"
 
 [[components.yt-dlp.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.12.06.tar.gz"
-sha256_uncompressed = "638b538174ebeff489592b97e5e857ac6947e53a3d5a41bc33e938d72c01300e"
+url = "https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.12.12.tar.gz"
+sha256_uncompressed = "d276aafae5734687dd3f3dae9a94be731bbaf82b815c5ce0fb5a7963848961bb"
 
 [[components.yt-dlp.sources]]
 name = "pypi-sdist"
 type = "tarball"
-url = "https://files.pythonhosted.org/packages/14/5d/f6f733e90d147668e330c5570315b1bea85182ee8dd879aa6e93588459d5/yt_dlp-2026.12.6.tar.gz"
-sha256 = "3001cfa50c0f272c708a4c4b309fbfd0548334ae85b09d5488e338d878c62a75"
+url = "https://files.pythonhosted.org/packages/70/4b/123639aafe53ea7809ab37f48ffbaaa455335aa519f48d1bc255119a684b/yt_dlp-2026.12.12.tar.gz"
+sha256 = "972667be758bdcecc53a45bd8cadd16b90f36acc8d8e3678bda3edbb7fe44b0a"
 
 [[components.yt-dlp.sources]]
 name = "github-release-asset"
 type = "tarball"
-url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.tar.gz"
-sha256 = "cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f"
+url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.tar.gz"
+sha256 = "8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25"
 
 [components.ffmpeg]
 kind = "native-tool"
@@ -81,45 +81,45 @@ sha256_uncompressed = "f4c6944d527213b71e24542b8b6e5f6cd47337fe849e5d7d7c49390ff
 
 [components.newpipe-extractor]
 kind = "jvm-library"
-version = "0.27.1"
+version = "0.27.2"
 license = "GPL-3.0-or-later"
-commit = "6ce85c1af05bbb854bae73f8936fd9f75bb8f9e1"
+commit = "e76654f392ba369199e9bbbed4fcd846cfc3b10d"
 
 [[components.newpipe-extractor.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/TeamNewPipe/NewPipeExtractor/archive/refs/tags/v0.27.1.tar.gz"
-sha256_uncompressed = "2748a6b925f5a6a93ac915fb341d8a90e07f46c38fd3ec7f41fdda7dc4f26729"
+url = "https://github.com/TeamNewPipe/NewPipeExtractor/archive/refs/tags/v0.27.2.tar.gz"
+sha256_uncompressed = "877d62667d75ed6c1643794e1158ddb645b2f5c3dbe8b3e80307b45173081d9d"
 
 [[components.newpipe-extractor.sources]]
 name = "github-git"
 type = "git"
 url = "https://github.com/TeamNewPipe/NewPipeExtractor"
-ref = "v0.27.1"
+ref = "v0.27.2"
 
 [components.openssl]
 kind = "native-lib"
-version = "3.5.9"
+version = "3.5.10"
 license = "Apache-2.0"
-commit = "45e844fa2a14ec92d146bd8f5778ac130b6625fb"
+commit = "938b2b47eb2a7c2d12fd0f23aa14b560249883ca"
 
 [[components.openssl.sources]]
 name = "openssl-org"
 type = "tarball"
-url = "https://www.openssl.org/source/openssl-3.5.9.tar.gz"
-sha256 = "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
+url = "https://www.openssl.org/source/openssl-3.5.10.tar.gz"
+sha256 = "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
 
 [[components.openssl.sources]]
 name = "github-release-asset"
 type = "tarball"
-url = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz"
-sha256 = "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
+url = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz"
+sha256 = "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
 
 [[components.openssl.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/openssl/openssl/archive/refs/tags/openssl-3.5.9.tar.gz"
-sha256_uncompressed = "687e5dbbe5a8afefc2a010bd05325f683f0ee6a5d1d717f413eabef1f8515e48"
+url = "https://github.com/openssl/openssl/archive/refs/tags/openssl-3.5.10.tar.gz"
+sha256_uncompressed = "4405b4ad9d5f23bde2795d5b0997576881892eb9cd18c3795d7e891371981a68"
 
 [components.libffi]
 kind = "native-lib"
@@ -160,22 +160,22 @@ sha256_uncompressed = "74c63cf7c84227dd0942ac4578f12e6eeef8eccc2d3b8175f282e5023
 
 [components.py-idna]
 kind = "python-pure"
-version = "3.20"
+version = "3.21"
 license = "BSD-3-Clause"
-commit = "d55e65e1a3b1ede7f556bc202738066f5597e249"
+commit = "44e1000fe70bcfc6b41d28819877bff01ca52bca"
 pypi = "idna"
 
 [[components.py-idna.sources]]
 name = "pypi-sdist"
 type = "tarball"
-url = "https://files.pythonhosted.org/packages/f5/08/8eea9d4b8302028f3abb2c0813953f7aec26d33b7a8960ed760e65ff29fa/idna-3.20.tar.gz"
-sha256 = "a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44"
+url = "https://files.pythonhosted.org/packages/7b/f2/49de8a3ad60ecb57466235a74f9446cf644604ae187b9d8bde736ba95a62/idna-3.21.tar.gz"
+sha256 = "13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb"
 
 [[components.py-idna.sources]]
 name = "github-tag"
 type = "tarball"
-url = "https://github.com/kjd/idna/archive/refs/tags/v3.20.tar.gz"
-sha256_uncompressed = "a425d9ca72118163f7a447f130555720f07b3bbc44b12df0c0a02ae7cdc33418"
+url = "https://github.com/kjd/idna/archive/refs/tags/v3.21.tar.gz"
+sha256_uncompressed = "caa0ff8a723e42fc9e2b7a9fb3a00cb239bde39c11c6933891aad88c7938089a"
 
 [components.py-urllib3]
 kind = "python-pure"
