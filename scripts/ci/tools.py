@@ -55,6 +55,13 @@ ANDROID_TOOLS = ("yt-dlp", "cpython", "ffmpeg")           # the ones the x86_64 
 REQUIRED_ABIS = ("arm64-v8a", "x86_64")                    # armeabi-v7a and x86 are experimental
 ALL_ABIS = ("arm64-v8a", "x86_64", "armeabi-v7a", "x86")
 CONTENT_ID_RX = re.compile(r"content-id:\s*([0-9a-f]{12})")
+# The content id below only sees the pinned SOURCES. When the BUILD RECIPE changes what ends up in a tool's zips
+# while the sources stay the same, raise that tool's number here: its content id changes, so the plan builds it again
+# and releases it under the next free tag (<tool>-v<version>.2, .3 ...). Revision 1 adds nothing to the id, so the
+# ids of already released tools stay valid.
+#   yt-dlp  2: yt-dlp ships lazy_extractors.py and precompiled .pyc files
+#   cpython 2: the stdlib zip ships precompiled .pyc files
+RECIPE_REVISION: dict[str, int] = {"yt-dlp": 2, "cpython": 2, "ffmpeg": 1, "newpipe": 1}
 
 
 class ToolsError(Exception):
@@ -76,8 +83,10 @@ def components_of(tool: str, lock: dict) -> list[str]:
 
 
 def content_id(tool: str, lock: dict) -> str:
-    """Fingerprint of everything that goes into this tool's zips (name, version, source commit)."""
+    """Fingerprint of everything that goes into this tool's zips (name, version, source commit, recipe revision)."""
     lines = [f"{n} {lock[n]['version']} {lock[n].get('commit', '')}" for n in sorted(components_of(tool, lock))]
+    if RECIPE_REVISION.get(tool, 1) > 1:
+        lines.append(f"recipe {RECIPE_REVISION[tool]}")
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 

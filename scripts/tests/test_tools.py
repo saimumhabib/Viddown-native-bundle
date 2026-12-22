@@ -45,6 +45,51 @@ class Tags(unittest.TestCase):
         self.assertEqual(sorted(seen), sorted(lk))
 
 
+class RecipeRevision(unittest.TestCase):
+    """A changed BUILD RECIPE (same pinned sources) must produce a new release, not be mistaken for the old one."""
+
+    def test_revision_one_adds_nothing_so_old_ids_stay_valid(self):
+        lk = lock()
+        saved = dict(tools.RECIPE_REVISION)
+        try:
+            tools.RECIPE_REVISION.update({"ffmpeg": 1})
+            plain = tools.content_id("ffmpeg", lk)
+            tools.RECIPE_REVISION["ffmpeg"] = 2
+            self.assertNotEqual(tools.content_id("ffmpeg", lk), plain)
+        finally:
+            tools.RECIPE_REVISION.clear(); tools.RECIPE_REVISION.update(saved)
+
+    def test_only_the_tool_whose_recipe_changed_gets_a_new_id(self):
+        lk = lock()
+        saved = dict(tools.RECIPE_REVISION)
+        try:
+            before = {t: tools.content_id(t, lk) for t in tools.TOOLS}
+            tools.RECIPE_REVISION["yt-dlp"] += 1
+            after = {t: tools.content_id(t, lk) for t in tools.TOOLS}
+        finally:
+            tools.RECIPE_REVISION.clear(); tools.RECIPE_REVISION.update(saved)
+        self.assertNotEqual(before["yt-dlp"], after["yt-dlp"])
+        for t in ("cpython", "ffmpeg", "newpipe"):
+            self.assertEqual(before[t], after[t])
+
+    def test_a_release_made_before_the_recipe_change_gets_the_next_tag(self):
+        lk = lock()
+        saved = dict(tools.RECIPE_REVISION)
+        try:
+            tools.RECIPE_REVISION["yt-dlp"] = 1
+            old_id = tools.content_id("yt-dlp", lk)
+            tools.RECIPE_REVISION["yt-dlp"] = 2
+            base = tools.base_tag("yt-dlp", lk)
+            tag, needed = tools.resolve_tag("yt-dlp", lk, {base: old_id}.get)
+        finally:
+            tools.RECIPE_REVISION.clear(); tools.RECIPE_REVISION.update(saved)
+        self.assertEqual((tag, needed), (f"{base}.2", True))
+
+    def test_yt_dlp_and_cpython_carry_the_bytecode_recipe(self):
+        self.assertGreaterEqual(tools.RECIPE_REVISION["yt-dlp"], 2)
+        self.assertGreaterEqual(tools.RECIPE_REVISION["cpython"], 2)
+
+
 class Resolve(unittest.TestCase):
     def setUp(self):
         self.lk = lock()

@@ -16,6 +16,7 @@ The VidDown app repo consumes the zips this repo publishes.
 | `fetch_source.py` (fallback, hash/commit verification, cache, health check) | **implemented and tested** locally: 31 unit tests (fetch script + update helper) against a local server that simulates refused connection, 404, 500, timeout, truncated file, wrong checksum, tampered cache, moved tag |
 | `update_source.py`, `sources.lock.toml` | **run against the real upstreams**; 14 components in the lock (13 + newpipe-extractor); sources the sandbox could not reach are `UNPINNED` (skipped until pinned); the main hashes were cross-checked against independent downloads |
 | yt-dlp + pure dependencies bundle | **assembled and imported on a host Python** (1754 extractors load) |
+| start-up speed: `lazy_extractors.py` + precompiled `.pyc` (yt-dlp and CPython stdlib) | yt-dlp side **built from the real pinned sources and measured on a host CPython 3.14** (see below); the stdlib `.pyc` step and the emulator check are **written, NOT yet run on CI** |
 | OpenSSL/libffi patches | **dry-run applied** to the pinned sources |
 | FFmpeg configure component names | **validated** against the real FFmpeg 8.1.3 source |
 | `package.py` (BUILD_INFO, notices, licence files, checksums) | **run** with real provenance |
@@ -43,7 +44,7 @@ scripts/ci/tools.py            the tools, their tags (<tool>-v<version>) and whi
 scripts/ci/publish_releases.py one GitHub Release per tool + the rolling `index` release (components.json)
 scripts/ci/release_update.sh   releases for a merged update PR (tree-equality check, then publish_releases.py)
 scripts/ci/release_notes.py    per-tool release notes that state only what was verified
-scripts/build/                 build_python.sh, build_ffmpeg.sh, build_python_packages.sh
+scripts/build/                 build_python.sh, build_ffmpeg.sh, build_python_packages.sh, precompile_pyc.py
 scripts/package.py             ONE zip per tool: BUILD_INFO.json + THIRD_PARTY_NOTICES.md + licences + SHA256SUMS
 scripts/build/build_newpipe.py NewPipe helper: pinned extractor -> Gradle -> helper -> native-image (Windows/Linux)
 scripts/package_newpipe.py     zip of the native NewPipe helper with the same provenance files
@@ -167,3 +168,27 @@ See [docs/architecture.md](docs/architecture.md): no JavaScript runtime bundled 
 
 GPL-3.0-or-later (see `LICENSE`). Third-party licences: `docs/architecture.md` and, per build,
 `THIRD_PARTY_NOTICES.md` inside each zip.
+
+## Start-up speed of yt-dlp (why the zips contain `.pyc` and `lazy_extractors.py`)
+
+The app starts a **new Python process for every yt-dlp call** and runs it with `PYTHONDONTWRITEBYTECODE=1`.
+Before this change the zips held only `.py` files and no `lazy_extractors.py`, so each call compiled yt-dlp
+(~1200 files) and the stdlib from source and then imported all ~1800 site extractors. That was the larger part of a
+20-30 s "fetch formats" on a phone. Now:
+
+- `assemble_python_packages.py` generates `yt_dlp/extractor/lazy_extractors.py` with yt-dlp's own
+  `devscripts/make_lazy_extractors.py` from the hash-verified source (only the matching extractor is imported).
+- `scripts/build/precompile_pyc.py` writes **hash-based, unchecked** `.pyc` files (so a fresh unzip with new mtimes
+  cannot invalidate them) for yt-dlp (`build_python_packages.sh`) and for the CPython stdlib (`build_python.sh`, using
+  the build-machine Python of the same version). The sources stay next to them.
+- A `.pyc` only works on the Python **minor version** that wrote it. The script refuses to run under another one;
+  the CI yt-dlp job installs the Python minor of the lock file's `cpython` for this step. When `cpython` moves to a new
+  minor version, that is picked up automatically (and the yt-dlp zip is rebuilt with the next tag).
+- `tools.RECIPE_REVISION` is part of a tool's content id. Changing what goes into a zip without changing the pinned
+  sources? Raise that tool's number: the plan then builds and releases it again under the next free tag (`.2`, `.3`).
+- The emulator smoke test checks that the stdlib and yt-dlp really load from the shipped `.pyc` and that lazy
+  extractors are active.
+
+Measured on a host (x86_64, CPython 3.14.6, no network, YouTube URL through a dead proxy, so only start-up cost):
+**4.85 s before, 0.68 s after.** A phone is several times slower, so expect a bigger absolute saving there.
+Cost: the yt-dlp zip grows from 3.6 MB to 10.8 MB; the stdlib zip grows too.

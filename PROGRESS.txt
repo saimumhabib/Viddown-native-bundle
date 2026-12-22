@@ -175,3 +175,21 @@ PER-TOOL RELEASES (2026-11-19) - requested by Saimum: no hand-made release tag; 
  - APP REPO MUST CHANGE: it used to download one zip; it now needs components.json -> cpython + ffmpeg (per ABI) + yt-dlp zips.
  - Tests: 17 gate + 6 release scenarios, test_tools / test_package / test_release_notes (82+ python tests), actionlint, shellcheck.
  - NOT RUN on GitHub yet: the plan/matrix/smoke wiring, `gh release download` of unchanged tools, the index release.
+
+
+START-UP SPEED (2026-12-22) - requested by Saimum: yt-dlp "fetch" took 20-30 s in the app
+ - CAUSE: new Python process per call + PYTHONDONTWRITEBYTECODE=1 + zips without .pyc + no lazy_extractors.py
+   => everything compiled from source on the phone on every call, and all ~1800 extractors imported.
+ - scripts/build/assemble_python_packages.py: generates yt_dlp/extractor/lazy_extractors.py (fails the build if it looks wrong).
+ - scripts/build/precompile_pyc.py (new, 6 unit tests): hash-based unchecked .pyc, refuses a wrong Python minor version.
+ - build_python_packages.sh: bytecode step (PYC_PYTHON = Python of the lock file's cpython minor); build_python.sh: stdlib
+   bytecode with the build-machine Python of step 1 (cross-build/build/python), errors tolerated but os/json/ssl required.
+ - build-native.yml (ytdlp job): installs that Python minor for the bytecode step.
+ - tools.py RECIPE_REVISION (yt-dlp 2, cpython 2): new content id => releases yt-dlp-v2026.12.12.2 and cpython-v3.14.11.2.
+ - android_smoke.sh check 2b: stdlib + yt-dlp load from shipped .pyc, lazy extractors active.
+ - VERIFIED HERE: real pinned sources -> build_python_packages.sh with CPython 3.14.6 -> package.py; start-up 4.85 s -> 0.68 s
+   (host, no network). 97 python tests, 17 gate + 6 release scenarios, actionlint and shellcheck (3 SC2337 warnings in
+   android_smoke.sh were there before).
+ - NOT RUN: the cpython stdlib bytecode step (needs the NDK cross-build on CI), the emulator smoke check, real phone timing.
+ - APP REPO: bump bundle.lock.json to the new tags (yt-dlp-v2026.12.12.2, cpython-v3.14.11.2) after CI has released them.
+

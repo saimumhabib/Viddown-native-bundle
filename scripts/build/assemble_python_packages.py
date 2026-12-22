@@ -10,7 +10,9 @@ such as websockets' speedups.c are skipped and the pure fallbacks are used).
 usage: assemble_python_packages.py <sources-dir> <out-site-packages>
 """
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -25,6 +27,30 @@ IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.c", "*.h", "*.pyx", "
 def import_name(comp: str, entry: dict) -> str:
     base = "yt-dlp" if comp == "yt-dlp" else entry.get("pypi", comp)
     return base.replace("-", "_")
+
+
+def make_lazy_extractors(src_root: Path, pkg_dir: Path) -> Path:
+    """Generate yt_dlp/extractor/lazy_extractors.py with yt-dlp's own script, from the verified source tree.
+
+    Without it yt-dlp imports ALL ~1800 site extractors at start-up to find out which one matches the URL.
+    With it, only a small index is loaded and just the matching extractor is imported. It is what yt-dlp's
+    official builds ship. The file is generated here (deterministic, no network) rather than downloaded,
+    so it always matches the exact source we verified.
+    """
+    script = src_root / "devscripts" / "make_lazy_extractors.py"
+    if not script.is_file():
+        raise SystemExit(f"{script} is missing: the yt-dlp source archive does not contain devscripts/")
+    target = pkg_dir / "extractor" / "lazy_extractors.py"
+    r = subprocess.run([sys.executable, str(script), str(target)], cwd=src_root, capture_output=True, text=True,
+                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    if r.returncode != 0 or not target.is_file():
+        raise SystemExit(f"make_lazy_extractors.py failed (exit {r.returncode}):\n{r.stdout}\n{r.stderr}")
+    text = target.read_text(encoding="utf-8")
+    # sanity: a real index names the YouTube extractor and is big; an empty or truncated file would
+    # silently make every fetch fail ("Unsupported URL") on the phone.
+    if len(text) < 100_000 or "class YoutubeIE(" not in text:
+        raise SystemExit(f"{target} looks wrong ({len(text)} bytes, no YoutubeIE)")
+    return target
 
 
 def find_pkg(root: Path, pkg: str) -> Path:
@@ -51,13 +77,15 @@ def main() -> int:
             tops = [p for p in Path(tmp).iterdir() if p.is_dir()]
             root = tops[0] if len(tops) == 1 else Path(tmp)
             shutil.copytree(find_pkg(root, pkg), out / pkg, ignore=IGNORE)
+            lazy = make_lazy_extractors(root, out / pkg) if name == "yt-dlp" else None
         dist = out / f"{pkg}-{entry['version']}.dist-info"
         dist.mkdir()
         proj = "yt-dlp" if name == "yt-dlp" else entry["pypi"]
         (dist / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {proj}\nVersion: {entry['version']}\n")
         (dist / "INSTALLER").write_text("viddown-native-bundle\n")
         report.append({"component": name, "version": entry["version"], "package": pkg,
-                       "source_used": prov["source_used"]["name"]})
+                       "source_used": prov["source_used"]["name"],
+                       **({"lazy_extractors_bytes": lazy.stat().st_size} if lazy else {})})
     # packages whose version file is generated at build time by hatch-vcs / setuptools-scm
     if (out / "urllib3").is_dir() and not (out / "urllib3" / "_version.py").exists():
         (out / "urllib3" / "_version.py").write_text(f'__version__ = "{comps["py-urllib3"]["version"]}"\n')

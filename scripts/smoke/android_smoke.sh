@@ -60,6 +60,11 @@ echo "$out"
 # 2. yt-dlp version
 out="$(dev "$PY -m yt_dlp --version")"; [ "$out" = "$YTV" ] && pass "yt-dlp reports $YTV" || fail "yt-dlp version: '$out' (want $YTV)"
 
+# 2b. start-up speed: the shipped .pyc files and the lazy extractor index must be there and be the ones used.
+# PYTHONDONTWRITEBYTECODE=1 is set by dev(), so a .pyc that is missing here stays missing: isfile() would say False.
+out="$(dev "$PY -c 'import os, json.decoder, yt_dlp.utils; from yt_dlp.globals import LAZY_EXTRACTORS; import yt_dlp.extractor.extractors; print(os.path.isfile(json.decoder.__cached__), os.path.isfile(yt_dlp.utils.__cached__), LAZY_EXTRACTORS.value)'")"
+[ "$out" = "True True True" ] && pass "stdlib and yt-dlp load from shipped .pyc; lazy extractors active" || fail "bytecode / lazy extractors check: '$out' (want 'True True True')"
+
 # 3. ffmpeg / ffprobe start, LGPL build
 out="$(dev "$FF -version | head -n 3")"; echo "$out"
 [[ "$out" == *"ffmpeg version"*"$FFV"* ]] && pass "ffmpeg $FFV starts" || fail "ffmpeg version: $out"

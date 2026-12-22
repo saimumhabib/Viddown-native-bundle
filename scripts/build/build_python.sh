@@ -112,6 +112,15 @@ say "launcher and runtime files"
     -cf - "python$PYMM" \
     | tar -C "$STAGE" -xf -
   find "$STAGE" -name '*.so' -exec "$STRIP" {} +
+  # Bytecode for the stdlib. The app runs Python with PYTHONDONTWRITEBYTECODE=1 and a fresh process per call,
+  # so without these every import would be compiled from source on the phone each time. The interpreter that
+  # writes them is the build-machine Python of step 1: the very same CPython version (so the same magic number)
+  # as the one we ship. env -i keeps the Android cross-compiler variables out of it.
+  BPY="$CPY/cross-build/build/python"
+  need "$BPY"
+  env -i PATH="$PATH" HOME="${HOME:-/tmp}" "$BPY" "$ROOT/scripts/build/precompile_pyc.py" "$STAGE/python$PYMM" \
+    --expect-python "$PYMM" --tolerate-errors --require os.py --require json/decoder.py --require ssl.py \
+    || die "stdlib bytecode step failed"
   (cd "$STAGE/python$PYMM" && zip -qr -X "$OUT/assets/python-lib-$PYMM-$ABI.zip" .)
 )
 echo "$PYV" > "$OUT/assets/python-version.txt"

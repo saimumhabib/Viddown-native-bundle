@@ -101,7 +101,23 @@ jobs:
           path: .cache/sources
           key: sources-${{ hashFiles('native/sources.lock.toml') }}
           restore-keys: sources-
-      - run: scripts/build/build_python_packages.sh
+      # The .pyc files must be written by the same Python minor version as the CPython we ship (from the lock file).
+      - name: Python minor version of the shipped CPython
+        id: pymm
+        run: echo "mm=$(python3 scripts/manifest_get.py version cpython | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
+      - name: Python for the bytecode step
+        id: pybc
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.pymm.outputs.mm }}
+          allow-prereleases: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: yt-dlp + pure-Python dependencies, lazy extractors, bytecode
+        env:
+          PYC_PYTHON: ${{ steps.pybc.outputs.python-path }}
+        run: scripts/build/build_python_packages.sh
       - name: Package (viddown-native-yt-dlp-<version>.zip)
         run: python3 scripts/package.py yt-dlp --version-tag "${{ needs.plan.outputs.ytdlp_ver }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
